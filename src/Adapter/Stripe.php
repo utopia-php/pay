@@ -85,7 +85,7 @@ class Stripe extends Pay
         }
         $requestBody = $this->filterMandate($requestBody);
 
-        $payload = $this->execute(Method::POST, $path, $requestBody);
+        $payload = $this->execute(Method::POST, $path, $requestBody, $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
     }
@@ -105,7 +105,7 @@ class Stripe extends Pay
 
         $requestBody = $this->filterMandate(array_merge($requestBody, $options?->toArray() ?? []));
 
-        $payload = $this->execute(Method::POST, $path, $requestBody);
+        $payload = $this->execute(Method::POST, $path, $requestBody, $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
     }
@@ -120,7 +120,7 @@ class Stripe extends Pay
         }
 
         $requestBody = array_merge($requestBody, $options?->toArray() ?? []);
-        $payload = $this->execute(Method::POST, $path, $requestBody);
+        $payload = $this->execute(Method::POST, $path, $requestBody, $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
     }
@@ -128,7 +128,7 @@ class Stripe extends Pay
     public function cancelAuthorization(string $paymentId, ?Options $options = null): Payment
     {
         $path = '/payment_intents/'.$paymentId.'/cancel';
-        $payload = $this->execute(Method::POST, $path, $options?->toArray() ?? []);
+        $payload = $this->execute(Method::POST, $path, $options?->toArray() ?? [], $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
     }
@@ -144,7 +144,7 @@ class Stripe extends Pay
         }
 
         $requestBody = $this->filterMandate(array_merge($requestBody, $options?->toArray() ?? []), $paymentId);
-        $payload = $this->execute(Method::POST, $path, $requestBody);
+        $payload = $this->execute(Method::POST, $path, $requestBody, $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
     }
@@ -188,7 +188,7 @@ class Stripe extends Pay
 
         $requestBody = array_merge($requestBody, $options?->toArray() ?? []);
 
-        return Payment::fromPayload($this->execute(Method::POST, $path, $requestBody));
+        return Payment::fromPayload($this->execute(Method::POST, $path, $requestBody, $options?->idempotencyKey));
     }
 
     public function createPaymentMethod(string $customerId, CardDetails $details): PaymentMethod
@@ -467,7 +467,7 @@ class Stripe extends Pay
 
     /** Stripe uses query filters for GET and form bodies with bracket notation otherwise.
      * @param Params $requestBody */
-    private function execute(string $method, string $path, array $requestBody = []): Payload
+    private function execute(string $method, string $path, array $requestBody = [], ?string $idempotencyKey = null): Payload
     {
         $url = self::BASE_URL.$path;
 
@@ -479,7 +479,7 @@ class Stripe extends Pay
 
         // One key per call, kept across the retry, so Stripe replays a POST it already applied instead of applying it twice.
         if ($method === Method::POST) {
-            $request = $request->withHeader('Idempotency-Key', bin2hex(random_bytes(16)));
+            $request = $request->withHeader('Idempotency-Key', $idempotencyKey ?? bin2hex(random_bytes(16)));
         }
 
         try {

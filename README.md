@@ -41,6 +41,8 @@ if ($payment->status === Status::RequiresConfirmation) {
 }
 ```
 
+`Options(idempotencyKey: ...)` sets the request's idempotency key. Without one, each Stripe request gets a random key, which only makes the adapter's own resend after a timeout safe. Derive the key from state saved before the call, so repeating the same charge sends the same key and the processor returns the first result instead of charging again. Stripe keeps a key for 24 hours and rejects one reused with different parameters, which Pay raises as `Conflict`.
+
 Processor methods expose the fields Pay uses through readonly payment, customer, payment-method, setup-intent, mandate or refund objects. List methods return lists of objects. Processor statuses are backed enums. Processor JSON is validated on entry. Stripe constructor configuration uses `Adapter\Stripe\Currency`, backed by Stripe’s lowercase presentment currency codes. Currency availability still depends on the Stripe account and payment method. Shared Pay contracts and result objects keep currency codes as strings; decline codes, IDs and metadata keys also remain strings.
 
 This replaces the raw array API: use object properties instead of array offsets, typed request objects instead of arbitrary processor parameter bags, and `$exception->error?->payment` or `paymentId` instead of error metadata arrays. The supported card request fields are explicit in `CardDetails`. Shared `CardMandate` holds readonly reference, amount, currency, start date and description fields; it no longer has `toArray()`. `Adapter\Stripe\CardMandate` translates that data into Stripe’s maximum-amount, sporadic India mandate policy and lowercase currency. Cloud continues to construct the shared mandate.

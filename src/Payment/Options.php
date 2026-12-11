@@ -14,6 +14,7 @@ final readonly class Options
         private ?string $statementDescriptor = null,
         private ?string $description = null,
         private array $metadata = [],
+        public ?string $idempotencyKey = null,
     ) {
     }
 
