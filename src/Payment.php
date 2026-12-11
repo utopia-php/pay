@@ -25,6 +25,7 @@ final readonly class Payment
         public ?string $description = null,
         public ?CaptureMethod $captureMethod = null,
         public array $charges = [],
+        public ?int $created = null,
     ) {
     }
 
@@ -43,6 +44,7 @@ final readonly class Payment
             description: $data->string('description'),
             captureMethod: $data->enumValue('capture_method', CaptureMethod::class),
             charges: array_map(Charge::fromPayload(...), $data->object('charges')?->objects('data') ?? []),
+            created: $data->integer('created'),
         );
     }
 }

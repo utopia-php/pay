@@ -17,6 +17,7 @@ use Utopia\Pay\Adapter\Stripe\PaymentMethodType;
 use Utopia\Pay\Address;
 use Utopia\Pay\CardDetails;
 use Utopia\Pay\CardMandate;
+use Utopia\Pay\Charge;
 use Utopia\Pay\Customer;
 use Utopia\Pay\Dispute;
 use Utopia\Pay\Exception;
@@ -31,6 +32,7 @@ use Utopia\Pay\Exception\ProcessorFailure;
 use Utopia\Pay\Exception\RateLimited;
 use Utopia\Pay\Exception\TransportFailure;
 use Utopia\Pay\Mandate;
+use Utopia\Pay\Page;
 use Utopia\Pay\Pay;
 use Utopia\Pay\Payload;
 use Utopia\Pay\Payment;
@@ -50,13 +52,24 @@ class Stripe extends Pay
 {
     private const string BASE_URL = 'https://api.stripe.com/v1';
 
+    /** Waits before each resend of a rate-limited read, in milliseconds. */
+    private const array READ_BACKOFF = [1000, 2000, 4000, 8000];
+
     private readonly ClientInterface $client;
 
     private readonly RequestFactory $requestFactory;
 
-    /** The default client reuses its connection; inject a client to control transport or pooling. */
-    public function __construct(private readonly string $secretKey, private readonly Currency $currency = Currency::USD, ?ClientInterface $client = null)
+    /** @var \Closure(int): void */
+    private readonly \Closure $wait;
+
+    /** The default client reuses its connection; inject a client to control transport or pooling.
+     * @param (\Closure(int): void)|null $wait sleeps for the given milliseconds before a rate-limited read is sent again */
+    public function __construct(private readonly string $secretKey, private readonly Currency $currency = Currency::USD, ?ClientInterface $client = null, ?\Closure $wait = null)
     {
+        $this->wait = $wait ?? static function (int $milliseconds): void {
+            usleep($milliseconds * 1000);
+        };
+
         $this->client = $client ?? new Client(new Curl())
             ->withConnectionReuse()
             ->withHeaders([
@@ -436,6 +449,51 @@ class Stripe extends Pay
         $payload = $this->execute(Method::GET, $path, $requestBody);
 
         return array_map(Dispute::fromPayload(...), $payload->objects('data'));
+    }
+
+    /** @return Page<Charge> */
+    public function listCharges(int $createdFrom, int $createdBefore, ?string $startingAfter = null, int $limit = 100): Page
+    {
+        $payload = $this->read('/charges', $this->listQuery($createdFrom, $createdBefore, $startingAfter, $limit));
+
+        return new Page(array_map(Charge::fromPayload(...), $payload->objects('data')), $payload->boolean('has_more') ?? false);
+    }
+
+    /** @return Page<Payment> */
+    public function listPayments(int $createdFrom, int $createdBefore, ?string $startingAfter = null, int $limit = 100): Page
+    {
+        $payload = $this->read('/payment_intents', $this->listQuery($createdFrom, $createdBefore, $startingAfter, $limit));
+
+        return new Page(array_map(Payment::fromPayload(...), $payload->objects('data')), $payload->boolean('has_more') ?? false);
+    }
+
+    /** @return Params */
+    private function listQuery(int $createdFrom, int $createdBefore, ?string $startingAfter, int $limit): array
+    {
+        $query = [
+            'created' => ['gte' => $createdFrom, 'lt' => $createdBefore],
+            'limit' => max(1, min(100, $limit)),
+        ];
+        if ($startingAfter !== null) {
+            $query['starting_after'] = $startingAfter;
+        }
+
+        return $query;
+    }
+
+    /** A GET changes nothing, so a rate-limited one is sent again after a growing wait.
+     * @param Params $query */
+    private function read(string $path, array $query): Payload
+    {
+        foreach (self::READ_BACKOFF as $milliseconds) {
+            try {
+                return $this->execute(Method::GET, $path, $query);
+            } catch (RateLimited) {
+                ($this->wait)($milliseconds);
+            }
+        }
+
+        return $this->execute(Method::GET, $path, $query);
     }
 
     /** A stale or unavailable mandate is omitted so it cannot prevent the charge.

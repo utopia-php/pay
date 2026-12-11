@@ -75,6 +75,8 @@ Catch a leaf for a specific action or a parent for a group of failures. Authenti
 
 These classes describe failures, not retry policy. A transport failure, malformed response or server error can leave a charge’s outcome unknown. The adapter does not retry automatically; reconcile the payment or use a stable idempotency key before repeating a charge. The HTTP error envelope retains `requestId`; validation failures while hydrating successful result objects currently have no request ID.
 
+`listCharges()` and `listPayments()` read one page of charges or payments created in a window, newest first, and are the one exception: they only ever send a `GET`, so a `RateLimited` answer is sent again after waits of 1, 2, 4 and 8 seconds before it is thrown. Pass `$page->next()` as `startingAfter` for the following page; it is `null` on the last one. Each `Charge` carries its status, amount, creation time, payment and payment method, `failureCode`, its `metadata` (Stripe copies the payment's metadata onto each charge when it is made) and its `Outcome`: the type (`authorized`, `issuer_declined`, `blocked`, …), the reason (a decline code, or a Radar reason such as `highest_risk_level` or `previously_declined_do_not_retry`), the network status, the risk level, the advice code and the Radar rule. A restricted key with read access to charges and payment intents is enough for both.
+
 Pay is checked at PHPStan's maximum level over source and tests, with no baseline or ignored errors. Package checks also enforce Rector's PHP 8.5 modernization, code quality, dead code, type declaration, style and PHPUnit suites through `rector.php`.
 
 ## Tests

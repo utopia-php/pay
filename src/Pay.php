@@ -60,6 +60,14 @@ abstract class Pay
 
     abstract public function getMandate(string $id): Mandate;
 
+    /** Charges created in [$createdFrom, $createdBefore), newest first. Reads only.
+     * @return Page<Charge> */
+    abstract public function listCharges(int $createdFrom, int $createdBefore, ?string $startingAfter = null, int $limit = 100): Page;
+
+    /** Payments created in [$createdFrom, $createdBefore), newest first. Reads only.
+     * @return Page<Payment> */
+    abstract public function listPayments(int $createdFrom, int $createdBefore, ?string $startingAfter = null, int $limit = 100): Page;
+
     /** @return list<Dispute> */
     abstract public function listDisputes(?int $limit = null, ?string $paymentIntentId = null, ?string $chargeId = null, ?int $createdAfter = null): array;
 }
