@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "idempotency_key_in_use",
+    "doc_url": "https://stripe.com/docs/error-codes/idempotency-key-in-use",
+    "message": "There is currently another in-progress request using this Stripe-Idempotency-Key. Please try again later.",
+    "request_log_url": "https://dashboard.stripe.com/test/logs/req_Pz6mK1wRt8Ln4Q?t=1765330398",
+    "type": "invalid_request_error"
+  }
+}

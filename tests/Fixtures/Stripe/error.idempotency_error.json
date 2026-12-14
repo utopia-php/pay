@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "Keys for idempotent requests can only be used with the same parameters they were first used with. Try using a key other than 'invoice:inv_6758a1f2c3d4:attempt:2:method:pm_1QfRjxLkdIwHu7ixq5Rk2N8v' if you meant to execute a different request.",
+    "request_log_url": "https://dashboard.stripe.com/test/logs/req_Wq3nT8kLr2Vm5X?t=1765330398",
+    "type": "idempotency_error"
+  }
+}

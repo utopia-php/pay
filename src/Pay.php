@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Utopia\Pay;
 
 use Utopia\Pay\Payment\Options;
+use Utopia\Pay\Payment\Request;
 use Utopia\Pay\Webhook\Refusal;
 
 abstract class Pay
@@ -71,6 +72,9 @@ abstract class Pay
 
     /** @return list<Dispute> */
     abstract public function listDisputes(?int $limit = null, ?string $paymentIntentId = null, ?string $chargeId = null, ?int $createdAfter = null): array;
+
+    /** Charges a card and reports the outcome. A decline is a Result, never an exception: only transport, configuration and refused-key failures throw. */
+    abstract public function charge(Request $request): Result;
 
     /** Verifies a webhook's signature with the endpoint's secret and reads its event. Never throws: anything Pay will not act on is a Refusal. */
     abstract public function parseWebhook(string $payload, string $signature, string $secret): Webhook|Refusal;

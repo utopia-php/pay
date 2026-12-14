@@ -129,6 +129,17 @@ A blocked charge is `Fraud` whatever its codes, and a hard code outranks `authen
 
 `Payment\Request` describes a charge to make: the amount, customer and card, whether the customer is present to authenticate, and a required idempotency key derived from state saved before the charge.
 
+`charge($request)` makes it and returns a `Result`. On Stripe it creates the PaymentIntent unconfirmed (with the request's statement descriptor, description and metadata), or reuses `paymentId` while that payment still awaits a card, confirmation or action, updating its metadata and then its amount and card where they differ. It then confirms the payment with `off_session` unless the customer is present, the mandate only when `mandateApplies()`, and the request's key as the confirm's `Idempotency-Key`. The confirm is the only request that can move money; the others keep a key of their own. A `paymentId` that already received money, or is `succeeded`, `processing` or `requires_capture`, is reported and not confirmed again; a cancelled one is replaced by a new payment.
+
+| Stripe | `Result\Status` |
+|---|---|
+| `succeeded` | `Paid` |
+| `processing`, `requires_capture`, or any unsettled payment that has received money | `Processing` |
+| `requires_action` | `RequiresAuthentication` |
+| a card error (`402`), or the payment left `requires_payment_method` or `canceled` | `Declined`, with the `Decline` from `decline()`, given the charge when the payment Stripe returns embeds it |
+
+A decline is never thrown and never retried. `charge()` throws only what Stripe or the transport refuses: `TransportFailure`, `InvalidResponse`, `ProcessorFailure`, `PermissionDenied` and `InvalidRequest`. When Stripe refuses the key, reused with other parameters (`idempotency_error`) or still in flight (`409`), it raises `Conflict`. As for any refused update or confirm, `charge()` reads the payment once: a payment cancelled meanwhile is `Declined`; otherwise the `Conflict` is thrown and nothing is sent again. The first request's outcome is still Stripe's, so read it later, from the payment or its webhook, rather than charging again.
+
 Pay is checked at PHPStan's maximum level over source and tests, with no baseline or ignored errors. Package checks also enforce Rector's PHP 8.5 modernization, code quality, dead code, type declaration, style and PHPUnit suites through `rector.php`.
 
 ## Tests

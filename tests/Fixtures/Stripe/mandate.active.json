@@ -1,0 +1,21 @@
+{
+  "id": "mandate_1QfRk0LkdIwHu7ixT6pNw3Yc",
+  "object": "mandate",
+  "customer_acceptance": {
+    "accepted_at": 1765330000,
+    "online": {
+      "ip_address": "203.0.113.24",
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+    },
+    "type": "online"
+  },
+  "livemode": false,
+  "multi_use": {},
+  "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+  "payment_method_details": {
+    "card": {},
+    "type": "card"
+  },
+  "status": "active",
+  "type": "multi_use"
+}

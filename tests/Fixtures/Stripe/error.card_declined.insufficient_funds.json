@@ -1,0 +1,102 @@
+{
+  "error": {
+    "charge": "ch_3QgA1bLkdIwHu7ix0Sf2Nw5K",
+    "code": "card_declined",
+    "decline_code": "insufficient_funds",
+    "doc_url": "https://stripe.com/docs/error-codes/card-declined",
+    "message": "Your card has insufficient funds.",
+    "payment_intent": {
+      "id": "pi_3QgA1bLkdIwHu7ix0Cr7Ym2D",
+      "object": "payment_intent",
+      "amount": 2500,
+      "amount_capturable": 0,
+      "amount_received": 0,
+      "capture_method": "automatic",
+      "charges": {
+        "object": "list",
+        "data": [
+          {
+            "id": "ch_3QgA1bLkdIwHu7ix0Sf2Nw5K",
+            "object": "charge",
+            "amount": 2500,
+            "amount_captured": 0,
+            "amount_refunded": 0,
+            "captured": false,
+            "created": 1765330398,
+            "currency": "usd",
+            "customer": "cus_RYmB2Fq0xVb7Lk",
+            "failure_code": "card_declined",
+            "failure_message": "Your card has insufficient funds.",
+            "metadata": {
+              "invoiceId": "inv_6758a1f2c3d4",
+              "teamId": "team_6758a1e0b1c2",
+              "scheduledConfirmation": "true"
+            },
+            "outcome": {
+              "advice_code": "try_again_later",
+              "network_advice_code": null,
+              "network_decline_code": "51",
+              "network_status": "declined_by_network",
+              "reason": "insufficient_funds",
+              "risk_level": "normal",
+              "risk_score": 18,
+              "seller_message": "The bank returned the decline code `insufficient_funds`.",
+              "type": "issuer_declined"
+            },
+            "paid": false,
+            "payment_intent": "pi_3QgA1bLkdIwHu7ix0Cr7Ym2D",
+            "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+            "refunded": false,
+            "status": "failed"
+          }
+        ],
+        "has_more": false,
+        "total_count": 1,
+        "url": "/v1/charges?payment_intent=pi_3QgA1bLkdIwHu7ix0Cr7Ym2D"
+      },
+      "confirmation_method": "automatic",
+      "created": 1765330390,
+      "currency": "usd",
+      "customer": "cus_RYmB2Fq0xVb7Lk",
+      "description": null,
+      "last_payment_error": {
+        "charge": "ch_3QgA1bLkdIwHu7ix0Sf2Nw5K",
+        "code": "card_declined",
+        "decline_code": "insufficient_funds",
+        "doc_url": "https://stripe.com/docs/error-codes/card-declined",
+        "message": "Your card has insufficient funds.",
+        "payment_method": {
+          "id": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+          "object": "payment_method",
+          "customer": "cus_RYmB2Fq0xVb7Lk",
+          "type": "card"
+        },
+        "type": "card_error",
+        "advice_code": "try_again_later"
+      },
+      "livemode": false,
+      "metadata": {
+        "invoiceId": "inv_6758a1f2c3d4",
+        "teamId": "team_6758a1e0b1c2",
+        "scheduledConfirmation": "true"
+      },
+      "next_action": null,
+      "payment_method": null,
+      "payment_method_types": [
+        "card"
+      ],
+      "setup_future_usage": null,
+      "statement_descriptor": "APPWRITE_PRO",
+      "status": "requires_payment_method"
+    },
+    "payment_method": {
+      "id": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+      "object": "payment_method",
+      "customer": "cus_RYmB2Fq0xVb7Lk",
+      "type": "card"
+    },
+    "request_log_url": "https://dashboard.stripe.com/test/logs/req_Kd7wQ2nRt5Lm8P?t=1765330398",
+    "type": "card_error",
+    "advice_code": "try_again_later"
+  }
+}

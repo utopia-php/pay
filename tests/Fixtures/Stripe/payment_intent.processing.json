@@ -1,0 +1,60 @@
+{
+  "id": "pi_3QgA1bLkdIwHu7ix0Cr7Ym2D",
+  "object": "payment_intent",
+  "amount": 2500,
+  "amount_capturable": 0,
+  "amount_received": 0,
+  "capture_method": "automatic",
+  "charges": {
+    "object": "list",
+    "data": [
+      {
+        "id": "ch_3QgA1bLkdIwHu7ix0Mz4Hq8S",
+        "object": "charge",
+        "amount": 2500,
+        "amount_captured": 0,
+        "amount_refunded": 0,
+        "captured": false,
+        "created": 1765330398,
+        "currency": "usd",
+        "customer": "cus_RYmB2Fq0xVb7Lk",
+        "failure_code": null,
+        "failure_message": null,
+        "metadata": {
+          "invoiceId": "inv_6758a1f2c3d4",
+          "teamId": "team_6758a1e0b1c2",
+          "scheduledConfirmation": "true"
+        },
+        "outcome": null,
+        "paid": false,
+        "payment_intent": "pi_3QgA1bLkdIwHu7ix0Cr7Ym2D",
+        "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+        "refunded": false,
+        "status": "pending"
+      }
+    ],
+    "has_more": false,
+    "total_count": 1,
+    "url": "/v1/charges?payment_intent=pi_3QgA1bLkdIwHu7ix0Cr7Ym2D"
+  },
+  "confirmation_method": "automatic",
+  "created": 1765330390,
+  "currency": "usd",
+  "customer": "cus_RYmB2Fq0xVb7Lk",
+  "description": null,
+  "last_payment_error": null,
+  "livemode": false,
+  "metadata": {
+    "invoiceId": "inv_6758a1f2c3d4",
+    "teamId": "team_6758a1e0b1c2",
+    "scheduledConfirmation": "true"
+  },
+  "next_action": null,
+  "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+  "payment_method_types": [
+    "card"
+  ],
+  "setup_future_usage": null,
+  "statement_descriptor": "APPWRITE_PRO",
+  "status": "processing"
+}

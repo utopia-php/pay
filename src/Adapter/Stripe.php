@@ -40,6 +40,8 @@ use Utopia\Pay\Pay;
 use Utopia\Pay\Payload;
 use Utopia\Pay\Payment;
 use Utopia\Pay\Payment\Options;
+use Utopia\Pay\Payment\Request;
+use Utopia\Pay\Payment\Status as PaymentStatus;
 use Utopia\Pay\PaymentError;
 use Utopia\Pay\PaymentMethod;
 use Utopia\Pay\Refund;
@@ -588,6 +590,90 @@ class Stripe extends Pay
     public function mandateApplies(Mandate $mandate, ?string $paymentMethodId): bool
     {
         return $mandate->status === MandateStatus::Active && $paymentMethodId !== null && $mandate->paymentMethodId === $paymentMethodId;
+    }
+
+    /**
+     * Creates the payment unconfirmed, or reuses the request's payment while it can still be
+     * confirmed, then confirms it with the request's idempotency key. Only the confirm can move
+     * money, so it is the one request the key protects. A payment that already took or is taking
+     * money is reported, never confirmed again.
+     *
+     * A key Stripe refuses (reused with other parameters, or still in flight) raises Conflict,
+     * like any request Stripe refuses: the payment is read, a cancelled one is reported as
+     * declined, and otherwise the exception is thrown with nothing resent. The first request's
+     * outcome is the caller's to read later.
+     */
+    public function charge(Request $request): Result
+    {
+        $payment = $request->paymentId === null ? null : $this->getPayment($request->paymentId);
+        if ($payment instanceof Payment && ($payment->amountReceived > 0 || in_array($payment->status, [PaymentStatus::Succeeded, PaymentStatus::Processing, PaymentStatus::RequiresCapture], strict: true))) {
+            return $this->chargeResult($payment);
+        }
+
+        try {
+            if ($payment instanceof Payment && in_array($payment->status, [PaymentStatus::RequiresPaymentMethod, PaymentStatus::RequiresConfirmation, PaymentStatus::RequiresAction], strict: true)) {
+                if ($request->metadata !== []) {
+                    $payment = $this->updatePayment($payment->id, options: new Options(metadata: $request->metadata));
+                }
+            } else {
+                $payment = $this->purchase($request->amount, $request->customerId, $request->paymentMethodId, new Options(
+                    offSession: false,
+                    confirm: false,
+                    statementDescriptor: $request->statementDescriptor,
+                    description: $request->description,
+                    metadata: $request->metadata,
+                ));
+            }
+
+            try {
+                if ($payment->amount !== $request->amount || $payment->paymentMethodId !== $request->paymentMethodId) {
+                    $payment = $this->updatePayment($payment->id, $request->paymentMethodId, $request->amount);
+                }
+                $payment = $this->retryPurchase($payment->id, $request->paymentMethodId, new Options(
+                    offSession: !$request->customerPresent,
+                    mandate: $request->mandateId,
+                    idempotencyKey: $request->idempotencyKey,
+                ));
+            } catch (InvalidRequest $invalidRequest) {
+                // A payment cancelled between creation and confirmation cannot capture.
+                $current = $this->getPayment($payment->id);
+                if ($current->status !== PaymentStatus::Canceled) {
+                    throw $invalidRequest;
+                }
+                $payment = $current;
+            }
+        } catch (AuthenticationRequired|Declined $declined) {
+            $paymentId = $declined->error->paymentId ?? $payment->id ?? throw $declined;
+
+            return $this->chargeResult($declined->error->payment ?? $this->getPayment($paymentId), $declined->error ?? new PaymentError());
+        }
+
+        return $this->chargeResult($payment);
+    }
+
+    /** A refusal is classified from its error when Stripe raised one, otherwise from the payment's last error. */
+    private function chargeResult(Payment $payment, ?PaymentError $error = null): Result
+    {
+        $status = $error instanceof PaymentError ? ResultStatus::Declined : match ($payment->status) {
+            PaymentStatus::Succeeded => ResultStatus::Paid,
+            PaymentStatus::Processing, PaymentStatus::RequiresCapture => ResultStatus::Processing,
+            PaymentStatus::RequiresAction => ResultStatus::RequiresAuthentication,
+            default => ResultStatus::Declined,
+        };
+        // Money received without settling is held for reconciliation, never a decline the caller would retry.
+        if ($status === ResultStatus::Declined && $payment->amountReceived > 0) {
+            $status = ResultStatus::Processing;
+        }
+        $decline = $status === ResultStatus::Declined ? $this->decline($error ?? $payment->lastPaymentError, $payment->charges[0] ?? null) : null;
+
+        return new Result(
+            status: $status,
+            paymentId: $payment->id,
+            amount: $payment->amount,
+            currency: $payment->currency,
+            paymentMethodId: $payment->paymentMethodId ?? $decline?->paymentMethodId,
+            decline: $decline,
+        );
     }
 
     /** Stripe nulls a declined payment's own payment method; the card that declined is on its last error. */
