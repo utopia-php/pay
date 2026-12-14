@@ -1,0 +1,38 @@
+{
+  "id": "ch_3QfWf8LkdIwHu7ix3Lm4Pq9X",
+  "object": "charge",
+  "amount": 2500,
+  "amount_captured": 0,
+  "amount_refunded": 0,
+  "captured": false,
+  "created": 1765330500,
+  "currency": "usd",
+  "customer": "cus_RYmB2Fq0xVb7Lk",
+  "failure_balance_transaction": null,
+  "failure_code": "card_declined",
+  "failure_message": "Your card was declined.",
+  "fraud_details": {},
+  "livemode": false,
+  "metadata": {
+    "invoiceId": "inv_6758a1f2c3d4",
+    "teamId": "team_6758a1e0b1c2",
+    "scheduledConfirmation": "true"
+  },
+  "outcome": {
+    "advice_code": null,
+    "network_advice_code": null,
+    "network_decline_code": null,
+    "network_status": "not_sent_to_network",
+    "reason": "rule",
+    "risk_level": "elevated",
+    "risk_score": 71,
+    "rule": "rule_1QaB2cLkdIwHu7ixBlockCvcFail",
+    "seller_message": "Payment blocked by your custom rule.",
+    "type": "blocked"
+  },
+  "paid": false,
+  "payment_intent": "pi_3QfWf8LkdIwHu7ix3Ab6Wd2M",
+  "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+  "refunded": false,
+  "status": "failed"
+}

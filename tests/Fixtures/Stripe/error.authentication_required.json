@@ -1,0 +1,57 @@
+{
+  "error": {
+    "charge": "ch_3QfWj3LkdIwHu7ix3Vq6Kp1D",
+    "code": "authentication_required",
+    "decline_code": "authentication_required",
+    "doc_url": "https://stripe.com/docs/error-codes/authentication-required",
+    "message": "Your card was declined. This transaction requires authentication.",
+    "payment_intent": {
+      "id": "pi_3QfWj3LkdIwHu7ix3Ue5Ma7S",
+      "object": "payment_intent",
+      "amount": 2500,
+      "amount_capturable": 0,
+      "amount_received": 0,
+      "capture_method": "automatic",
+      "client_secret": "pi_3QfWj3LkdIwHu7ix3Ue5Ma7S_secret_Gp3vN8kTq1zL6xW2mR5yB7cHf",
+      "confirmation_method": "automatic",
+      "created": 1765330900,
+      "currency": "usd",
+      "customer": "cus_RYmB2Fq0xVb7Lk",
+      "description": "Appwrite Pro: December",
+      "last_payment_error": {
+        "charge": "ch_3QfWj3LkdIwHu7ix3Vq6Kp1D",
+        "code": "authentication_required",
+        "decline_code": "authentication_required",
+        "doc_url": "https://stripe.com/docs/error-codes/authentication-required",
+        "message": "Your card was declined. This transaction requires authentication.",
+        "payment_method": {
+          "id": "pm_1QfWiyLkdIwHu7ixW3sDq6Hk",
+          "object": "payment_method",
+          "customer": "cus_RYmB2Fq0xVb7Lk",
+          "type": "card"
+        },
+        "type": "card_error"
+      },
+      "latest_charge": "ch_3QfWj3LkdIwHu7ix3Vq6Kp1D",
+      "livemode": false,
+      "metadata": {
+        "invoiceId": "inv_6758a1f2c3d4",
+        "teamId": "team_6758a1e0b1c2",
+        "scheduledConfirmation": "true"
+      },
+      "payment_method": null,
+      "payment_method_types": [
+        "card"
+      ],
+      "status": "requires_payment_method"
+    },
+    "payment_method": {
+      "id": "pm_1QfWiyLkdIwHu7ixW3sDq6Hk",
+      "object": "payment_method",
+      "customer": "cus_RYmB2Fq0xVb7Lk",
+      "type": "card"
+    },
+    "request_log_url": "https://dashboard.stripe.com/test/logs/req_Pk7wT2nVm9Lq4B?t=1765330900",
+    "type": "card_error"
+  }
+}

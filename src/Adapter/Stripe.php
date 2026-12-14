@@ -19,6 +19,8 @@ use Utopia\Pay\CardDetails;
 use Utopia\Pay\CardMandate;
 use Utopia\Pay\Charge;
 use Utopia\Pay\Customer;
+use Utopia\Pay\Decline;
+use Utopia\Pay\Decline\Reason as DeclineReason;
 use Utopia\Pay\Dispute;
 use Utopia\Pay\Exception;
 use Utopia\Pay\Exception\AuthenticationRequired;
@@ -32,6 +34,7 @@ use Utopia\Pay\Exception\ProcessorFailure;
 use Utopia\Pay\Exception\RateLimited;
 use Utopia\Pay\Exception\TransportFailure;
 use Utopia\Pay\Mandate;
+use Utopia\Pay\Mandate\Status as MandateStatus;
 use Utopia\Pay\Page;
 use Utopia\Pay\Pay;
 use Utopia\Pay\Payload;
@@ -41,7 +44,14 @@ use Utopia\Pay\PaymentError;
 use Utopia\Pay\PaymentMethod;
 use Utopia\Pay\Refund;
 use Utopia\Pay\Refund\Reason;
+use Utopia\Pay\Result;
+use Utopia\Pay\Result\Status as ResultStatus;
 use Utopia\Pay\SetupIntent;
+use Utopia\Pay\Validator\Stripe\Webhook as WebhookValidator;
+use Utopia\Pay\Webhook;
+use Utopia\Pay\Webhook\Refusal;
+use Utopia\Pay\Webhook\Refusal\Reason as RefusalReason;
+use Utopia\Pay\Webhook\Type;
 use Utopia\Psr7\Header;
 use Utopia\Psr7\Method;
 use Utopia\Psr7\Request\Factory as RequestFactory;
@@ -54,6 +64,27 @@ class Stripe extends Pay
 
     /** Waits before each resend of a rate-limited read, in milliseconds. */
     private const array READ_BACKOFF = [1000, 2000, 4000, 8000];
+
+    /** Advice codes that tell the merchant not to retry the card as it is. */
+    private const array HARD_DECLINE_ADVICE = ['do_not_try_again', 'confirm_card_data'];
+
+    /** Decline codes after which the card is not charged again: networks penalise retrying them, and Radar scores repeats as card testing. */
+    private const array HARD_DECLINE_CODES = [
+        'fraudulent',
+        'stolen_card',
+        'lost_card',
+        'pickup_card',
+        'restricted_card',
+        'security_violation',
+        'revocation_of_authorization',
+        'revocation_of_all_authorizations',
+        'stop_payment_order',
+        'incorrect_number',
+        'invalid_account',
+        'expired_card',
+        'incorrect_cvc',
+        'card_not_supported',
+    ];
 
     private readonly ClientInterface $client;
 
@@ -467,6 +498,113 @@ class Stripe extends Pay
         return new Page(array_map(Payment::fromPayload(...), $payload->objects('data')), $payload->boolean('has_more') ?? false);
     }
 
+    public function parseWebhook(string $payload, string $signature, string $secret): Webhook|Refusal
+    {
+        $validator = new WebhookValidator();
+        // A tolerance of 0 checks the signature alone, so a genuine but stale event is told apart from a forged one.
+        if (!$validator->isValid($payload, $signature, $secret, 0)) {
+            return new Refusal(RefusalReason::Unverified);
+        }
+        if (!$validator->isValid($payload, $signature, $secret, WebhookValidator::DEFAULT_TOLERANCE)) {
+            return new Refusal(RefusalReason::Expired);
+        }
+
+        $id = null;
+        $name = null;
+        try {
+            $decoded = json_decode($payload, flags: JSON_THROW_ON_ERROR);
+            if (!$decoded instanceof \stdClass) {
+                return new Refusal(RefusalReason::Malformed);
+            }
+            $event = new Payload($decoded);
+            $id = $event->string('id');
+            $name = $event->string('type');
+            if ($id === null || $name === null) {
+                return new Refusal(RefusalReason::Malformed, $id, $name);
+            }
+            $type = match ($name) {
+                'payment_intent.succeeded' => Type::PaymentSucceeded,
+                'payment_intent.payment_failed' => Type::PaymentFailed,
+                'charge.dispute.created' => Type::DisputeOpened,
+                'mandate.updated' => Type::MandateUpdated,
+                default => null,
+            };
+            if (!$type instanceof Type) {
+                return new Refusal(RefusalReason::Unsupported, $id, $name);
+            }
+
+            $created = $event->integer('created');
+            $object = $event->object('data')?->object('object');
+            $expected = match ($type) {
+                Type::PaymentSucceeded, Type::PaymentFailed => 'payment_intent',
+                Type::DisputeOpened => 'dispute',
+                Type::MandateUpdated => 'mandate',
+            };
+            if ($created === null || !$object instanceof Payload || $object->string('object') !== $expected) {
+                return new Refusal(RefusalReason::Malformed, $id, $name);
+            }
+
+            return match ($type) {
+                Type::PaymentSucceeded, Type::PaymentFailed => new Webhook($id, $type, $created, result: $this->webhookResult($type, Payment::fromPayload($object)), metadata: $object->metadata()),
+                Type::DisputeOpened => new Webhook($id, $type, $created, dispute: Dispute::fromPayload($object), metadata: $object->metadata()),
+                Type::MandateUpdated => new Webhook($id, $type, $created, mandate: Mandate::fromPayload($object)),
+            };
+        } catch (\JsonException|InvalidResponse) {
+            return new Refusal(RefusalReason::Malformed, $id, $name);
+        }
+    }
+
+    /**
+     * Classifies a refused charge from the payment's last error and, when it was read, the charge
+     * itself. Only the charge's outcome shows that Stripe blocked it before the network: on the
+     * payment, a Radar block reads as a plain generic_decline.
+     */
+    public function decline(?PaymentError $error = null, ?Charge $charge = null): Decline
+    {
+        $outcome = $charge?->outcome;
+        $codes = [$error?->declineCode, $error?->code, $outcome?->reason, $charge?->failureCode];
+        $adviceCodes = [$error?->adviceCode, $outcome?->adviceCode];
+
+        $reason = match (true) {
+            // Radar's rules and risk levels, and Stripe's own retry guard (previously_declined_do_not_retry).
+            $outcome?->type === 'blocked' => DeclineReason::Fraud,
+            array_any($adviceCodes, static fn (?string $code): bool => in_array($code, self::HARD_DECLINE_ADVICE, strict: true)),
+            array_any($codes, static fn (?string $code): bool => in_array($code, self::HARD_DECLINE_CODES, strict: true)) => DeclineReason::Hard,
+            in_array(Exception::AUTHENTICATION_REQUIRED, $codes, strict: true) => DeclineReason::Authentication,
+            default => DeclineReason::Soft,
+        };
+
+        return new Decline(
+            reason: $reason,
+            code: $error->declineCode ?? $error->code ?? $outcome->reason ?? $charge?->failureCode,
+            adviceCode: $error->adviceCode ?? $outcome?->adviceCode,
+            paymentMethodId: $error->paymentMethodId ?? $charge?->paymentMethodId,
+            message: $error?->message,
+            outcome: $outcome,
+        );
+    }
+
+    /** Stripe refuses a mandate issued for another card, so only an active mandate for the charged card applies. */
+    public function mandateApplies(Mandate $mandate, ?string $paymentMethodId): bool
+    {
+        return $mandate->status === MandateStatus::Active && $paymentMethodId !== null && $mandate->paymentMethodId === $paymentMethodId;
+    }
+
+    /** Stripe nulls a declined payment's own payment method; the card that declined is on its last error. */
+    private function webhookResult(Type $type, Payment $payment): Result
+    {
+        $decline = $type === Type::PaymentFailed ? $this->decline($payment->lastPaymentError, $payment->charges[0] ?? null) : null;
+
+        return new Result(
+            status: $decline instanceof Decline ? ResultStatus::Declined : ResultStatus::Paid,
+            paymentId: $payment->id,
+            amount: $payment->amount,
+            currency: $payment->currency,
+            paymentMethodId: $payment->paymentMethodId ?? $decline?->paymentMethodId,
+            decline: $decline,
+        );
+    }
+
     /** @return Params */
     private function listQuery(int $createdFrom, int $createdBefore, ?string $startingAfter, int $limit): array
     {
@@ -511,7 +649,7 @@ class Stripe extends Pay
         try {
             $mandate = $this->getMandate($params['mandate']);
             $methodId = $params['payment_method'] ?? ($paymentId === null ? null : $this->getPayment($paymentId)->paymentMethodId);
-            if ($mandate->status === \Utopia\Pay\Mandate\Status::Active && $mandate->paymentMethodId === $methodId && $methodId !== null) {
+            if ($this->mandateApplies($mandate, is_string($methodId) ? $methodId : null)) {
                 return $params;
             }
         } catch (\Throwable) {

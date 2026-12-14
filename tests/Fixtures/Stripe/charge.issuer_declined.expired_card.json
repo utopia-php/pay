@@ -1,0 +1,37 @@
+{
+  "id": "ch_3QfWh6LkdIwHu7ix3Gk1Bz5N",
+  "object": "charge",
+  "amount": 2500,
+  "amount_captured": 0,
+  "amount_refunded": 0,
+  "captured": false,
+  "created": 1765330700,
+  "currency": "usd",
+  "customer": "cus_RYmB2Fq0xVb7Lk",
+  "failure_balance_transaction": null,
+  "failure_code": "expired_card",
+  "failure_message": "Your card has expired.",
+  "fraud_details": {},
+  "livemode": false,
+  "metadata": {
+    "invoiceId": "inv_6758a1f2c3d4",
+    "teamId": "team_6758a1e0b1c2",
+    "scheduledConfirmation": "true"
+  },
+  "outcome": {
+    "advice_code": null,
+    "network_advice_code": null,
+    "network_decline_code": "54",
+    "network_status": "declined_by_network",
+    "reason": "expired_card",
+    "risk_level": "normal",
+    "risk_score": 24,
+    "seller_message": "The bank returned the decline code `expired_card`.",
+    "type": "issuer_declined"
+  },
+  "paid": false,
+  "payment_intent": "pi_3QfWh6LkdIwHu7ix3Dj9Yc6R",
+  "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+  "refunded": false,
+  "status": "failed"
+}

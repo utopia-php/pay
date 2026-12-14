@@ -1,0 +1,53 @@
+{
+  "id": "evt_1QfUc7LkdIwHu7ixZ2pRn5Vt",
+  "object": "event",
+  "api_version": "2024-06-20",
+  "created": 1765424412,
+  "data": {
+    "object": {
+      "id": "mandate_1QfUc6LkdIwHu7ixb3Lq8NmW",
+      "object": "mandate",
+      "customer_acceptance": {
+        "accepted_at": 1765424300,
+        "online": {
+          "ip_address": "203.0.113.24",
+          "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+        },
+        "type": "online"
+      },
+      "livemode": false,
+      "multi_use": {},
+      "on_behalf_of": null,
+      "payment_method": "pm_1QfUbzLkdIwHu7ixR4tYp9Kc",
+      "payment_method_details": {
+        "card": {
+          "amount": 1500000,
+          "amount_type": "maximum",
+          "currency": "inr",
+          "description": "Appwrite subscription",
+          "end_date": null,
+          "interval": "sporadic",
+          "interval_count": null,
+          "reference": "seti_1QfUbzLkdIwHu7ix",
+          "start_date": 1765424300,
+          "supported_types": [
+            "india"
+          ]
+        },
+        "type": "card"
+      },
+      "status": "active",
+      "type": "multi_use"
+    },
+    "previous_attributes": {
+      "status": "pending"
+    }
+  },
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "mandate.updated"
+}

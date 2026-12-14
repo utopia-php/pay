@@ -1,0 +1,37 @@
+{
+  "id": "ch_3QfWi9LkdIwHu7ix3Mw2Hs7T",
+  "object": "charge",
+  "amount": 2500,
+  "amount_captured": 0,
+  "amount_refunded": 0,
+  "captured": false,
+  "created": 1765330800,
+  "currency": "usd",
+  "customer": "cus_RYmB2Fq0xVb7Lk",
+  "failure_balance_transaction": null,
+  "failure_code": "card_declined",
+  "failure_message": "Your card has insufficient funds.",
+  "fraud_details": {},
+  "livemode": false,
+  "metadata": {
+    "invoiceId": "inv_6758a1f2c3d4",
+    "teamId": "team_6758a1e0b1c2",
+    "scheduledConfirmation": "true"
+  },
+  "outcome": {
+    "advice_code": "try_again_later",
+    "network_advice_code": "02",
+    "network_decline_code": "51",
+    "network_status": "declined_by_network",
+    "reason": "insufficient_funds",
+    "risk_level": "normal",
+    "risk_score": 12,
+    "seller_message": "The bank returned the decline code `insufficient_funds`.",
+    "type": "issuer_declined"
+  },
+  "paid": false,
+  "payment_intent": "pi_3QfWi9LkdIwHu7ix3Pz4Lg8U",
+  "payment_method": "pm_1QfRjxLkdIwHu7ixq5Rk2N8v",
+  "refunded": false,
+  "status": "failed"
+}

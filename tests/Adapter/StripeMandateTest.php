@@ -10,6 +10,8 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Utopia\Pay\Adapter\Stripe;
+use Utopia\Pay\Mandate;
+use Utopia\Pay\Mandate\Status as MandateStatus;
 use Utopia\Psr7\Response;
 use Utopia\Psr7\Stream;
 
@@ -124,4 +126,23 @@ final class StripeMandateTest extends TestCase
         $this->assertTrue($charged);
     }
 
+    /** @return iterable<string, array{Mandate, ?string, bool}> */
+    public static function mandateFits(): iterable
+    {
+        yield 'active, for the charged card' => [new Mandate('mandate_1', MandateStatus::Active, 'pm_current'), 'pm_current', true];
+        yield 'active, for a replaced card' => [new Mandate('mandate_1', MandateStatus::Active, 'pm_old'), 'pm_current', false];
+        yield 'inactive' => [new Mandate('mandate_1', MandateStatus::Inactive, 'pm_current'), 'pm_current', false];
+        yield 'pending' => [new Mandate('mandate_1', MandateStatus::Pending, 'pm_current'), 'pm_current', false];
+        yield 'no card charged' => [new Mandate('mandate_1', MandateStatus::Active, 'pm_current'), null, false];
+        yield 'neither names a card' => [new Mandate('mandate_1', MandateStatus::Active), null, false];
+    }
+
+    #[DataProvider('mandateFits')]
+    public function testMandateAppliesOnlyWhenActiveForTheChargedCard(Mandate $mandate, ?string $paymentMethodId, bool $applies): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+
+        $this->assertSame($applies, new Stripe('sk_test_probe', client: $client)->mandateApplies($mandate, $paymentMethodId));
+    }
 }

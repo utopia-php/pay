@@ -77,6 +77,25 @@ These classes describe failures, not retry policy. A transport failure, malforme
 
 `listCharges()` and `listPayments()` read one page of charges or payments created in a window, newest first, and are the one exception: they only ever send a `GET`, so a `RateLimited` answer is sent again after waits of 1, 2, 4 and 8 seconds before it is thrown. Pass `$page->next()` as `startingAfter` for the following page; it is `null` on the last one. Each `Charge` carries its status, amount, creation time, payment and payment method, `failureCode`, its `metadata` (Stripe copies the payment's metadata onto each charge when it is made) and its `Outcome`: the type (`authorized`, `issuer_declined`, `blocked`, …), the reason (a decline code, or a Radar reason such as `highest_risk_level` or `previously_declined_do_not_retry`), the network status, the risk level, the advice code and the Radar rule. A restricted key with read access to charges and payment intents is enough for both.
 
+## Results, declines and webhooks
+
+A `Result` is the outcome of a payment, whichever path reported it: a `Result\Status` (`Paid`, `Processing`, `RequiresAuthentication` or `Declined`), the payment, its amount, currency and card, and for a declined payment its `Decline`. A `Decline` holds a `Decline\Reason` with the codes it was classified from:
+
+| Reason | Means | From Stripe |
+|---|---|---|
+| `Soft` | The issuer may accept a later attempt | Any other decline, such as `insufficient_funds` or `generic_decline` |
+| `Hard` | Never charge this card again | Advice `do_not_try_again` or `confirm_card_data`; decline `fraudulent`, `stolen_card`, `lost_card`, `pickup_card`, `restricted_card`, `security_violation`, `revocation_of_authorization`, `revocation_of_all_authorizations`, `stop_payment_order`, `incorrect_number`, `invalid_account`, `expired_card`, `incorrect_cvc` or `card_not_supported` |
+| `Fraud` | Stripe blocked the charge before the network | The charge's outcome type is `blocked`: a Radar risk level or rule, or Stripe's `previously_declined_do_not_retry` |
+| `Authentication` | The issuer wants the customer to authenticate | `authentication_required` |
+
+A blocked charge is `Fraud` whatever its codes, and a hard code outranks `authentication_required`.
+
+`Stripe::decline($error, $charge)` classifies a `PaymentError` and, when it was read, the `Charge` behind it. Pass the charge where you have it: a Radar block reads as a plain `generic_decline` on the payment, and only the charge's `Outcome` shows it. `Stripe::mandateApplies($mandate, $paymentMethodId)` is the rule the adapter applies before it sends a mandate: the mandate is active and was issued for the card being charged, since Stripe rejects a mandate for any other card.
+
+`parseWebhook($payload, $signature, $secret)` verifies the `Stripe-Signature` header with the endpoint's secret (HMAC-SHA256 of `{t}.{body}`, any `v1` signature may match, the timestamp must be within five minutes, and an empty secret never verifies) and returns a `Webhook`: the event ID, its `Webhook\Type`, when it was created and the object's metadata, with a `Result` for `PaymentSucceeded` and `PaymentFailed`, a `Dispute` for `DisputeOpened` and a `Mandate` for `MandateUpdated`. It never throws. A forged or stale signature, a body Pay can't read and an event type Pay doesn't parse each return a `Webhook\Refusal` whose `Refusal\Reason` is `Unverified`, `Expired`, `Malformed` or `Unsupported`; once the signature is verified the refusal keeps the event's ID and type.
+
+`Payment\Request` describes a charge to make: the amount, customer and card, whether the customer is present to authenticate, and a required idempotency key derived from state saved before the charge.
+
 Pay is checked at PHPStan's maximum level over source and tests, with no baseline or ignored errors. Package checks also enforce Rector's PHP 8.5 modernization, code quality, dead code, type declaration, style and PHPUnit suites through `rector.php`.
 
 ## Tests
