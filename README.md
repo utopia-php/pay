@@ -47,9 +47,41 @@ Processor methods expose the fields Pay uses through readonly payment, customer,
 
 This replaces the raw array API: use object properties instead of array offsets, typed request objects instead of arbitrary processor parameter bags, and `$exception->error?->payment` or `paymentId` instead of error metadata arrays. The supported card request fields are explicit in `CardDetails`. Shared `CardMandate` holds readonly reference, amount, currency, start date and description fields; it no longer has `toArray()`. `Adapter\Stripe\CardMandate` translates that data into Stripe’s maximum-amount, sporadic India mandate policy and lowercase currency. Cloud continues to construct the shared mandate.
 
-The unused `Invoice`, `Credit` and `Discount` models and their enums have been removed. Invoice calculation and lifecycle orchestration remain in the consuming application.
+The unused `Credit` and `Discount` models and their enums have been removed. Invoice calculation stays in the consuming application; Pay owns the invoice's lifecycle (below).
 
 Stripe request vocabularies live under `Adapter\Stripe`: `PaymentMethodType`, `CaptureMethod`, `ErrorType` and `CardMandate\{AmountType, Interval, SupportedType}`. Direct Stripe setup callers can pass `PaymentMethodType` cases; the abstract Pay contract retains string payment-method names, which Stripe validates and translates at its boundary.
+
+## Invoice lifecycle
+
+An `Invoice` holds its `Invoice\State`, and its state changes only through `apply()`. The caller says what happened as an `Invoice\Cause`; `apply()` checks it against the transition table, moves the invoice and returns an `Invoice\Transition` (from, to, cause). It's a fact for the caller to save and react to, not an event: Pay stores nothing and notifies no one. A cause the table doesn't allow from the current state raises `Exception\IllegalTransition` (409) and leaves the state unchanged.
+
+```php
+use Utopia\Pay\Invoice;
+use Utopia\Pay\Invoice\Cause;
+use Utopia\Pay\Invoice\State;
+
+$invoice = new Invoice($id, State::from($stored['status']));
+$transition = $invoice->apply(Cause::Fail);    // due → failed
+// save $invoice->state, then act on $transition->to
+```
+
+| Cause | To | From |
+|---|---|---|
+| `Finalize` | `due` | `pending`, `trial` |
+| `Charge` (outcome pending at the processor) | `processing` | `pending`, `trial`, `due`, `requires_authentication`, `failed` |
+| `Succeed` | `succeeded` | `pending`, `trial`, `due`, `processing`, `requires_authentication`, `failed` |
+| `Fail` (declined or not chargeable; `failed` again records another failed attempt) | `failed` | `pending`, `trial`, `due`, `processing`, `requires_authentication`, `failed` |
+| `RequireAuthentication` (the customer must confirm the payment) | `requires_authentication` | `pending`, `trial`, `due`, `processing`, `requires_authentication`, `failed` |
+| `Waive` (nothing to charge) | `succeeded` | `pending`, `trial`, `due`, `requires_authentication`, `failed` |
+| `Cancel` (nothing is owed) | `cancelled` | `pending`, `trial`, `due`, `requires_authentication`, `failed` |
+| `Abandon` (written off) | `abandoned` | `pending`, `due`, `failed` |
+| `Dispute` | `disputed` | `succeeded` |
+| `Refund` (in full) | `refunded` | `succeeded` |
+| `Reopen` (a draft again, to be repriced and charged anew) | `pending` | `pending`, `requires_authentication`, `failed` |
+
+`succeeded`, `cancelled`, `abandoned` and `refunded` are final: nothing leaves them except a chargeback or full refund of a paid invoice. A charge in flight (`processing`) is never cancelled or written off directly; it fails first. `authorized` and `disputed` have no exits yet.
+
+The states keep the values already persisted. Renaming them (`draft`, `open`, `paid`, …), a next action with its time, attempts and charges are later additions.
 
 ## Failures
 
@@ -59,6 +91,7 @@ The exception hierarchy lives entirely in Pay:
 Utopia\Pay\Exception
 ├── AuthenticationRequired
 ├── Declined
+├── IllegalTransition
 ├── InvalidRequest
 │   ├── PermissionDenied
 │   ├── NotFound
@@ -69,7 +102,7 @@ Utopia\Pay\Exception
     └── InvalidResponse
 ```
 
-Catch a leaf for a specific action or a parent for a group of failures. Authentication challenges are separate from declines. HTTP status takes precedence over Stripe error type for permission, resource, conflict, rate-limit and server failures. Unknown Stripe error types fall back to the root exception, preserving their raw type and codes in `error`; future decline codes still produce `Declined`. Malformed processor data raises `InvalidResponse`.
+Catch a leaf for a specific action or a parent for a group of failures. Authentication challenges are separate from declines. HTTP status takes precedence over Stripe error type for permission, resource, conflict, rate-limit and server failures. Unknown Stripe error types fall back to the root exception, preserving their raw type and codes in `error`; future decline codes still produce `Declined`. Malformed processor data raises `InvalidResponse`. `IllegalTransition` is the one failure that never involves the processor: it carries the invoice id, its state and the refused cause.
 
 `getCode()` retains the processor HTTP status for HTTP error responses, uses 502 for invalid successful responses, and 0 when transport fails before a response. Locally rejected Stripe request values use 400. `getPrevious()` retains transport and parsing causes. Existing broad catches and processor-code comparisons keep working.
 
