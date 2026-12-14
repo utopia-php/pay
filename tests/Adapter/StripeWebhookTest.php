@@ -21,7 +21,7 @@ final class StripeWebhookTest extends TestCase
 {
     private const string FIXTURES = __DIR__ . '/../Fixtures/Stripe/';
 
-    private const string SECRET = 'whsec_9b1f3c7e2a4d6f8b0c2e4a6d8f1b3c5e';
+    private static ?string $secret = null;
 
     public function testPaymentSucceeded(): void
     {
@@ -110,10 +110,10 @@ final class StripeWebhookTest extends TestCase
         $signed = static fn (string $payload, string $secret): string => "t={$now},v1=" . \hash_hmac('sha256', "{$now}.{$payload}", $secret);
 
         yield 'another secret' => [$body, $signed($body, 'whsec_other')];
-        yield 'tampered body' => [\str_replace('"amount": 2500', '"amount": 1', $body), $signed($body, self::SECRET)];
+        yield 'tampered body' => [\str_replace('"amount": 2500', '"amount": 1', $body), $signed($body, self::secret())];
         yield 'no header' => [$body, ''];
-        yield 'no v1 signature' => [$body, "t={$now},v0=" . \hash_hmac('sha256', "{$now}.{$body}", self::SECRET)];
-        yield 'timestamp moved' => [$body, 't=' . ($now + 1) . ',v1=' . \hash_hmac('sha256', "{$now}.{$body}", self::SECRET)];
+        yield 'no v1 signature' => [$body, "t={$now},v0=" . \hash_hmac('sha256', "{$now}.{$body}", self::secret())];
+        yield 'timestamp moved' => [$body, 't=' . ($now + 1) . ',v1=' . \hash_hmac('sha256', "{$now}.{$body}", self::secret())];
     }
 
     #[DataProvider('forgeries')]
@@ -151,7 +151,7 @@ final class StripeWebhookTest extends TestCase
     {
         $body = $this->body('event.payment_intent.succeeded.json');
 
-        $this->assertInstanceOf(Webhook::class, $this->stripe()->parseWebhook($body, $this->sign($body, \time() - 290), self::SECRET));
+        $this->assertInstanceOf(Webhook::class, $this->stripe()->parseWebhook($body, $this->sign($body, \time() - 290), self::secret()));
     }
 
     public function testRotatedSecretVerifiesWithEitherSignature(): void
@@ -159,9 +159,9 @@ final class StripeWebhookTest extends TestCase
         $body = $this->body('event.mandate.updated.json');
         $now = \time();
         // During a secret roll Stripe sends one v1 per active secret.
-        $signature = "t={$now},v1=" . \hash_hmac('sha256', "{$now}.{$body}", 'whsec_expiring') . ',v1=' . \hash_hmac('sha256', "{$now}.{$body}", self::SECRET);
+        $signature = "t={$now},v1=" . \hash_hmac('sha256', "{$now}.{$body}", 'whsec_expiring') . ',v1=' . \hash_hmac('sha256', "{$now}.{$body}", self::secret());
 
-        $this->assertInstanceOf(Webhook::class, $this->stripe()->parseWebhook($body, $signature, self::SECRET));
+        $this->assertInstanceOf(Webhook::class, $this->stripe()->parseWebhook($body, $signature, self::secret()));
     }
 
     /** @return iterable<string, array{string, ?string, ?string}> */
@@ -190,14 +190,15 @@ final class StripeWebhookTest extends TestCase
     {
         $body = \strtr($this->body($fixture), $replace);
 
-        $webhook = $this->stripe()->parseWebhook($body, $this->sign($body, \time()), self::SECRET);
+        $webhook = $this->stripe()->parseWebhook($body, $this->sign($body, \time()), self::secret());
         $this->assertInstanceOf(Webhook::class, $webhook);
 
         return $webhook;
     }
 
-    private function refusal(string $payload, string $signature, string $secret = self::SECRET): Refusal
+    private function refusal(string $payload, string $signature, ?string $secret = null): Refusal
     {
+        $secret ??= self::secret();
         $refusal = $this->stripe()->parseWebhook($payload, $signature, $secret);
         $this->assertInstanceOf(Refusal::class, $refusal);
 
@@ -206,7 +207,7 @@ final class StripeWebhookTest extends TestCase
 
     private function sign(string $payload, int $timestamp): string
     {
-        return "t={$timestamp},v1=" . \hash_hmac('sha256', "{$timestamp}.{$payload}", self::SECRET);
+        return "t={$timestamp},v1=" . \hash_hmac('sha256', "{$timestamp}.{$payload}", self::secret());
     }
 
     private function body(string $fixture): string
@@ -221,5 +222,10 @@ final class StripeWebhookTest extends TestCase
         $client->expects($this->never())->method('sendRequest');
 
         return new Stripe('sk_test_probe', client: $client);
+    }
+
+    private static function secret(): string
+    {
+        return self::$secret ??= 'whsec_' . \bin2hex(\random_bytes(16));
     }
 }
