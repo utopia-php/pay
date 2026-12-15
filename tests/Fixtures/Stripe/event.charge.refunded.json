@@ -47,7 +47,7 @@
   "pending_webhooks": 1,
   "request": {
     "id": "req_Zc4pW9nTq1Lm6B",
-    "idempotency_key": "6f1d6a2e-4b2b-4c7e-9b5e-3d6f0a1c2b9d"
+    "idempotency_key": "00000000-0000-4000-8000-000000000000"
   },
   "type": "charge.refunded"
 }

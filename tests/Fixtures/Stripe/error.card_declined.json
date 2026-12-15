@@ -12,7 +12,7 @@
       "amount_capturable": 0,
       "amount_received": 0,
       "capture_method": "automatic",
-      "client_secret": "pi_3QfWe5LkdIwHu7ix3Ns8Tq1V_secret_Tz8kW2nLq5vB1xR7mP4yH9cJd",
+      "client_secret": "pi_test_secret_placeholder",
       "confirmation_method": "automatic",
       "created": 1765330398,
       "currency": "usd",

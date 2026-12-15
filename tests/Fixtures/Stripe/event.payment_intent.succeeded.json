@@ -19,7 +19,7 @@
       "canceled_at": null,
       "cancellation_reason": null,
       "capture_method": "automatic",
-      "client_secret": "pi_3QfRk2LkdIwHu7ix0kq2Yb9T_secret_v8WlZb1kZ3nH4dXk0q8yYV2pK",
+      "client_secret": "pi_test_secret_placeholder",
       "confirmation_method": "automatic",
       "created": 1765330018,
       "currency": "usd",
