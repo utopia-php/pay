@@ -15,6 +15,7 @@ final readonly class SetupIntent
         public ?string $clientSecret = null,
         public ?string $paymentMethodId = null,
         public ?string $mandateId = null,
+        public ?int $created = null,
     ) {
     }
 
@@ -26,6 +27,7 @@ final readonly class SetupIntent
             clientSecret: $data->string('client_secret'),
             paymentMethodId: $data->reference('payment_method'),
             mandateId: $data->reference('mandate'),
+            created: $data->integer('created'),
         );
     }
 }

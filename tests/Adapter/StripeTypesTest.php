@@ -95,7 +95,7 @@ final class StripeTypesTest extends TestCase
                 if ($request->getUri()->getPath() === '/v1/setup_intents') {
                     parse_str($request->getUri()->getQuery(), $filters);
                     $this->assertSame('cus', $filters['customer']);
-                    return new Response(200, body: new Stream('{"data":[{"id":"seti_saved","status":"succeeded","mandate":{"id":"mandate_saved"},"payment_method":"pm_saved"}]}'));
+                    return new Response(200, body: new Stream('{"data":[{"id":"seti_saved","created":1723597290,"status":"succeeded","mandate":{"id":"mandate_saved"},"payment_method":"pm_saved"}]}'));
                 }
                 return new Response(200, body: new Stream('{"data":[{"id":"dp","payment_intent":"pi","metadata":{"invoiceId":"invoice"}}]}'));
             }
@@ -107,6 +107,8 @@ final class StripeTypesTest extends TestCase
         $saved = $stripe->listFuturePayment('cus');
         $this->assertSame(SetupStatus::Succeeded, $saved[0]->status);
         $this->assertSame('mandate_saved', $saved[0]->mandateId);
+        $this->assertSame(1723597290, $saved[0]->created);
+        $this->assertNull($setupIntent->created);
         $disputes = $stripe->listDisputes();
         $this->assertSame('pi', $disputes[0]->paymentId);
         $this->assertSame('invoice', $disputes[0]->metadata['invoiceId']);
