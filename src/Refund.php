@@ -13,6 +13,7 @@ final readonly class Refund
         public string $id,
         public int $amount = 0,
         public ?Status $status = null,
+        public ?string $currency = null,
     ) {
     }
 
@@ -22,6 +23,7 @@ final readonly class Refund
             id: $data->string('id') ?? throw new InvalidResponse(message: 'Missing processor object ID', code: 502),
             amount: $data->integer('amount') ?? 0,
             status: $data->enumValue('status', Status::class),
+            currency: $data->string('currency'),
         );
     }
 }

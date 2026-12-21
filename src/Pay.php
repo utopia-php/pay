@@ -6,13 +6,15 @@ namespace Utopia\Pay;
 
 use Utopia\Pay\Payment\Options;
 use Utopia\Pay\Payment\Request;
+use Utopia\Pay\Refund\Reason;
 use Utopia\Pay\Webhook\Refusal;
 
 abstract class Pay
 {
-    abstract public function purchase(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null): Payment;
+    /** A null currency charges in the adapter's own currency. */
+    abstract public function purchase(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null, ?string $currency = null): Payment;
 
-    abstract public function authorize(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null): Payment;
+    abstract public function authorize(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null, ?string $currency = null): Payment;
 
     abstract public function capture(string $paymentId, ?int $amount = null, ?Options $options = null): Payment;
 
@@ -20,7 +22,7 @@ abstract class Pay
 
     abstract public function retryPurchase(string $paymentId, ?string $paymentMethodId = null, ?Options $options = null): Payment;
 
-    abstract public function refund(string $paymentId, int $amount): Refund;
+    abstract public function refund(string $paymentId, ?int $amount = null, ?Reason $reason = null): Refund;
 
     abstract public function getPayment(string $paymentId): Payment;
 

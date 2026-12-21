@@ -112,12 +112,12 @@ class Stripe extends Pay
         $this->requestFactory = new RequestFactory();
     }
 
-    public function purchase(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null): Payment
+    public function purchase(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null, ?string $currency = null): Payment
     {
         $path = '/payment_intents';
         $requestBody = [
             'amount' => $amount,
-            'currency' => $this->currency->value,
+            'currency' => $this->currencyOf($currency),
             'customer' => $customerId,
             'payment_method' => $paymentMethodId,
             'off_session' => 'true',
@@ -136,12 +136,12 @@ class Stripe extends Pay
         return Payment::fromPayload($payload);
     }
 
-    public function authorize(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null): Payment
+    public function authorize(int $amount, string $customerId, ?string $paymentMethodId = null, ?Options $options = null, ?string $currency = null): Payment
     {
         $path = '/payment_intents';
         $requestBody = [
             'amount' => $amount,
-            'currency' => $this->currency->value,
+            'currency' => $this->currencyOf($currency),
             'customer' => $customerId,
             'payment_method' => $paymentMethodId,
             'capture_method' => CaptureMethod::Manual->value,
@@ -703,6 +703,15 @@ class Stripe extends Pay
         }
 
         return $query;
+    }
+
+    private function currencyOf(?string $currency): string
+    {
+        if ($currency === null) {
+            return $this->currency->value;
+        }
+
+        return (Currency::tryFrom(strtolower($currency)) ?? throw new InvalidRequest(message: 'Unsupported Stripe currency', code: 400))->value;
     }
 
     /** A GET changes nothing, so a rate-limited one is sent again after a growing wait.

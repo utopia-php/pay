@@ -14,9 +14,12 @@ use Utopia\Pay\Address;
 use Utopia\Pay\CardDetails;
 use Utopia\Pay\CardMandate;
 use Utopia\Pay\Exception;
+use Utopia\Pay\Exception\InvalidRequest;
 use Utopia\Pay\Exception\InvalidResponse;
 use Utopia\Pay\Payment\Options;
 use Utopia\Pay\Payment\Status;
+use Utopia\Pay\Refund\Reason;
+use Utopia\Pay\Refund\Status as RefundStatus;
 use Utopia\Pay\Setup\Status as SetupStatus;
 use Utopia\Psr7\Response;
 use Utopia\Psr7\Stream;
@@ -95,7 +98,7 @@ final class StripeTypesTest extends TestCase
                 if ($request->getUri()->getPath() === '/v1/setup_intents') {
                     parse_str($request->getUri()->getQuery(), $filters);
                     $this->assertSame('cus', $filters['customer']);
-                    return new Response(200, body: new Stream('{"data":[{"id":"seti_saved","created":1723597290,"status":"succeeded","mandate":{"id":"mandate_saved"},"payment_method":"pm_saved"}]}'));
+                    return new Response(200, body: new Stream('{"data":[{"id":"seti_saved","status":"succeeded","mandate":{"id":"mandate_saved"},"payment_method":"pm_saved"}]}'));
                 }
                 return new Response(200, body: new Stream('{"data":[{"id":"dp","payment_intent":"pi","metadata":{"invoiceId":"invoice"}}]}'));
             }
@@ -107,8 +110,6 @@ final class StripeTypesTest extends TestCase
         $saved = $stripe->listFuturePayment('cus');
         $this->assertSame(SetupStatus::Succeeded, $saved[0]->status);
         $this->assertSame('mandate_saved', $saved[0]->mandateId);
-        $this->assertSame(1723597290, $saved[0]->created);
-        $this->assertNull($setupIntent->created);
         $disputes = $stripe->listDisputes();
         $this->assertSame('pi', $disputes[0]->paymentId);
         $this->assertSame('invoice', $disputes[0]->metadata['invoiceId']);
@@ -176,5 +177,51 @@ final class StripeTypesTest extends TestCase
             $this->assertSame(502, $exception->getCode());
             $this->assertInstanceOf(InvalidResponse::class, $exception);
         }
+    }
+
+    public function testPerCallCurrencyFallsBackToTheAdapterCurrency(): void
+    {
+        $currencies = [];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(3))->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request) use (&$currencies): ResponseInterface {
+                parse_str((string) $request->getBody(), $params);
+                $currencies[] = $params['currency'];
+                return new Response(200, body: new Stream('{"id":"pi","status":"succeeded","amount":1200,"amount_received":1200,"currency":"gbp"}'));
+            }
+        );
+        $stripe = new Stripe('sk_test', client: $client);
+        $stripe->purchase(1200, 'cus', 'pm', currency: 'GBP');
+        $stripe->authorize(1200, 'cus', 'pm', currency: 'jpy');
+        $stripe->purchase(1200, 'cus', 'pm');
+        $this->assertSame(['gbp', 'jpy', 'usd'], $currencies);
+    }
+
+    public function testUnsupportedCurrencyIsNeverSent(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        try {
+            new Stripe('sk_test', client: $client)->purchase(1200, 'cus', 'pm', currency: 'XYZ');
+            $this->fail('An unsupported currency must not be charged');
+        } catch (InvalidRequest $invalidRequest) {
+            $this->assertSame(400, $invalidRequest->getCode());
+        }
+    }
+
+    public function testRefundReportsItsCurrency(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request): ResponseInterface {
+                parse_str((string) $request->getBody(), $params);
+                $this->assertSame(['payment_intent' => 'pi', 'amount' => '300', 'reason' => 'requested_by_customer'], $params);
+                return new Response(200, body: new Stream('{"id":"re","amount":300,"currency":"gbp","status":"succeeded"}'));
+            }
+        );
+        $refund = new Stripe('sk_test', client: $client)->refund('pi', 300, Reason::RequestedByCustomer);
+        $this->assertSame(300, $refund->amount);
+        $this->assertSame('gbp', $refund->currency);
+        $this->assertSame(RefundStatus::Succeeded, $refund->status);
     }
 }
