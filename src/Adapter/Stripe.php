@@ -158,7 +158,7 @@ class Stripe extends Pay
 
     public function capture(string $paymentId, ?int $amount = null, ?Options $options = null): Payment
     {
-        $path = '/payment_intents/'.$paymentId.'/capture';
+        $path = '/payment_intents/'.$this->reference($paymentId).'/capture';
         $requestBody = [];
 
         if ($amount !== null) {
@@ -173,7 +173,7 @@ class Stripe extends Pay
 
     public function cancelAuthorization(string $paymentId, ?Options $options = null): Payment
     {
-        $path = '/payment_intents/'.$paymentId.'/cancel';
+        $path = '/payment_intents/'.$this->reference($paymentId).'/cancel';
         $payload = $this->execute(Method::POST, $path, $options?->toArray() ?? [], $options?->idempotencyKey);
 
         return Payment::fromPayload($payload);
@@ -181,7 +181,7 @@ class Stripe extends Pay
 
     public function retryPurchase(string $paymentId, ?string $paymentMethodId = null, ?Options $options = null): Payment
     {
-        $path = '/payment_intents/'.$paymentId.'/confirm';
+        $path = '/payment_intents/'.$this->reference($paymentId).'/confirm';
         $requestBody = [];
         if (! empty($paymentMethodId)) {
             $requestBody = [
@@ -212,14 +212,14 @@ class Stripe extends Pay
 
     public function getPayment(string $paymentId): Payment
     {
-        $path = '/payment_intents/'.$paymentId;
+        $path = '/payment_intents/'.$this->reference($paymentId);
 
         return Payment::fromPayload($this->execute(Method::GET, $path));
     }
 
     public function updatePayment(string $paymentId, ?string $paymentMethodId = null, ?int $amount = null, ?string $currency = null, ?Options $options = null): Payment
     {
-        $path = '/payment_intents/'.$paymentId;
+        $path = '/payment_intents/'.$this->reference($paymentId);
         $requestBody = [];
         if ($paymentMethodId != null) {
             $requestBody['payment_method'] = $paymentMethodId;
@@ -254,7 +254,7 @@ class Stripe extends Pay
         }
 
         // attach payment method to the customer
-        $path .= '/'.$paymentMethodId.'/attach';
+        $path .= '/'.$this->reference($paymentMethodId).'/attach';
 
         return PaymentMethod::fromPayload($this->execute(Method::POST, $path, ['customer' => $customerId]));
     }
@@ -262,21 +262,21 @@ class Stripe extends Pay
     /** @return list<PaymentMethod> */
     public function listPaymentMethods(string $customerId): array
     {
-        $path = '/customers/'.$customerId.'/payment_methods';
+        $path = '/customers/'.$this->reference($customerId).'/payment_methods';
 
         return array_map(PaymentMethod::fromPayload(...), $this->execute(Method::GET, $path)->objects('data'));
     }
 
     public function getPaymentMethod(string $customerId, string $paymentMethodId): PaymentMethod
     {
-        $path = '/customers/'.$customerId.'/payment_methods/'.$paymentMethodId;
+        $path = '/customers/'.$this->reference($customerId).'/payment_methods/'.$this->reference($paymentMethodId);
 
         return PaymentMethod::fromPayload($this->execute(Method::GET, $path));
     }
 
     public function updatePaymentMethodBillingDetails(string $paymentMethodId, ?string $name = null, ?string $email = null, ?string $phone = null, ?Address $address = null): PaymentMethod
     {
-        $path = '/payment_methods/'.$paymentMethodId;
+        $path = '/payment_methods/'.$this->reference($paymentMethodId);
         $requestBody = [];
         $requestBody['billing_details'] = [];
         if (! empty($name)) {
@@ -297,7 +297,7 @@ class Stripe extends Pay
 
     public function updatePaymentMethod(string $paymentMethodId, CardDetails $details): PaymentMethod
     {
-        $path = '/payment_methods/'.$paymentMethodId;
+        $path = '/payment_methods/'.$this->reference($paymentMethodId);
 
         $requestBody = [
             'card' => $details->toArray(),
@@ -308,7 +308,7 @@ class Stripe extends Pay
 
     public function deletePaymentMethod(string $paymentMethodId): bool
     {
-        $path = '/payment_methods/'.$paymentMethodId.'/detach';
+        $path = '/payment_methods/'.$this->reference($paymentMethodId).'/detach';
         $this->execute(Method::POST, $path);
 
         return true;
@@ -340,7 +340,7 @@ class Stripe extends Pay
 
     public function getCustomer(string $customerId): Customer
     {
-        $path = '/customers/'.$customerId;
+        $path = '/customers/'.$this->reference($customerId);
         $payload = $this->execute(Method::GET, $path);
 
         return Customer::fromPayload($payload);
@@ -348,7 +348,7 @@ class Stripe extends Pay
 
     public function updateCustomer(string $customerId, string $name, string $email, ?Address $address = null, ?string $paymentMethod = null): Customer
     {
-        $path = '/customers/'.$customerId;
+        $path = '/customers/'.$this->reference($customerId);
         $requestBody = [
             'name' => $name,
             'email' => $email,
@@ -365,7 +365,7 @@ class Stripe extends Pay
 
     public function deleteCustomer(string $customerId): bool
     {
-        $path = '/customers/'.$customerId;
+        $path = '/customers/'.$this->reference($customerId);
         $payload = $this->execute(Method::DELETE, $path);
 
         return $payload->boolean('deleted') ?? false;
@@ -408,7 +408,7 @@ class Stripe extends Pay
 
     public function getFuturePayment(string $id): SetupIntent
     {
-        $path = '/setup_intents/'.$id;
+        $path = '/setup_intents/'.$this->reference($id);
 
         return SetupIntent::fromPayload($this->execute(Method::GET, $path));
     }
@@ -432,7 +432,7 @@ class Stripe extends Pay
 
     public function updateFuturePayment(string $id, ?string $customerId = null, ?string $paymentMethod = null, ?CardMandate $mandate = null, ?string $paymentMethodConfiguration = null): SetupIntent
     {
-        $path = '/setup_intents/'.$id;
+        $path = '/setup_intents/'.$this->reference($id);
         $requestBody = [];
         if ($customerId != null) {
             $requestBody['customer'] = $customerId;
@@ -452,7 +452,7 @@ class Stripe extends Pay
 
     public function getMandate(string $id): Mandate
     {
-        $path = '/mandates/'.$id;
+        $path = '/mandates/'.$this->reference($id);
 
         return Mandate::fromPayload($this->execute(Method::GET, $path));
     }
@@ -703,6 +703,15 @@ class Stripe extends Pay
         }
 
         return $query;
+    }
+
+    private function reference(string $id): string
+    {
+        if (preg_match('/^[A-Za-z0-9_-]+$/D', $id) !== 1) {
+            throw new InvalidRequest(message: 'Invalid payment reference', code: 400);
+        }
+
+        return $id;
     }
 
     private function currencyOf(?string $currency): string
