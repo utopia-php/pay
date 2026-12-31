@@ -6,6 +6,7 @@ namespace Utopia\Pay\Tests\Balance;
 
 use PHPUnit\Framework\TestCase;
 use Utopia\Pay\Balance\Amount;
+use Utopia\Pay\Balance\Draw;
 use Utopia\Pay\Balance\Entry;
 use Utopia\Pay\Balance\Entry\Kind;
 use Utopia\Pay\Balance\Grant;
@@ -109,7 +110,7 @@ final class LedgerTest extends TestCase
 
         $this->assertSame([['invoice1', 25], ['invoice1', -10], [null, 10]], $this->moves($entries));
         $this->assertSame([Kind::Grant, Kind::Settlement, Kind::Settlement], \array_map(static fn (Entry $entry): Kind => $entry->kind, $entries));
-        $this->assertSame([], $again);
+        $this->assertSame($this->moves($entries), $this->moves($again));
         $this->assertSame(0, $ledger->arrears()->micros);
         $this->assertSame(15, $ledger->remaining('invoice1')->micros);
         $this->assertSame(15, $ledger->balance()->micros);
@@ -127,7 +128,8 @@ final class LedgerTest extends TestCase
         }
         $ledger->draw('debit:team:w1', $this->usd(130), product: null, at: $this->at('2026-12-10'));
         $ledger->draw('debit:team:w2', $this->usd(50), product: null, at: $this->at('2026-12-11'));
-        $ledger->grant($this->grant('topUp', Source::AutoPurchase, 40, '2026-12-12'));
+
+        $topUp = $ledger->grant($this->grant('topUp', Source::AutoPurchase, 40, '2026-12-12'));
         $grants[] = $this->grant('topUp', Source::AutoPurchase, 40, '2026-12-12');
 
         $rebuilt = new Ledger('USD', $grants, $ledger->entries());
@@ -138,7 +140,7 @@ final class LedgerTest extends TestCase
             $this->assertSame($ledger->remaining($id)->micros, $rebuilt->remaining($id)->micros, $id);
         }
         $this->assertTrue($rebuilt->draw('debit:team:w2', $this->usd(50), product: null, at: $this->at('2026-12-11'))->repeated);
-        $this->assertSame([], $rebuilt->grant($grants[2]));
+        $this->assertSame($this->moves($topUp), $this->moves($rebuilt->grant($grants[2])));
         $this->assertSame(20, $rebuilt->balance()->micros);
     }
 
@@ -198,7 +200,7 @@ final class LedgerTest extends TestCase
         $settled = $ledger->settle($this->at('2026-12-20'));
 
         $this->assertSame([['nextCycle', -10], [null, 10]], $this->moves($settled));
-        $this->assertSame([], $ledger->settle($this->at('2026-12-20')));
+        $this->assertSame($this->moves($settled), $this->moves($ledger->settle($this->at('2026-12-20'))));
         $this->assertSame(0, $ledger->arrears()->micros);
         $this->assertSame(25, $ledger->remaining('ai')->micros);
         $this->assertSame(15, $ledger->remaining('nextCycle')->micros);
@@ -227,7 +229,7 @@ final class LedgerTest extends TestCase
         $ledger->grant($this->grant('a', Source::Purchase, 50, '2026-12-01'));
         $ledger->draw('debit:team:w1:storage', $this->usd(10), 'storage', $this->at('2026-12-10'));
 
-        foreach ([['debit:team:w1:storage', 12], ['grant:a', 1], ['settle:x', 1], ['expire:a', 1], ['void:x', 1]] as [$operation, $micros]) {
+        foreach ([['debit:team:w1:storage', 12], ['grant:a', 1], ['settle:x', 1], ['expire:a', 1], ['void:x', 1], ['correct:x', 1]] as [$operation, $micros]) {
             try {
                 $ledger->draw($operation, $this->usd($micros), 'storage', $this->at('2026-12-10'));
                 $this->fail("Accepted draw {$operation} for {$micros}");
@@ -245,7 +247,7 @@ final class LedgerTest extends TestCase
         $ledger->grant(new Grant('inv1', Source::Purchase, $this->usd(25), $granted));
 
         $reloaded = new Grant('inv1', Source::Purchase, $this->usd(25), new \DateTimeImmutable('2026-12-01T10:00:00.123Z'));
-        $this->assertSame([], $ledger->grant($reloaded));
+        $this->assertSame([['inv1', 25]], $this->moves($ledger->grant($reloaded)));
 
         $this->expectException(\InvalidArgumentException::class);
         $ledger->grant(new Grant('inv1', Source::Purchase, $this->usd(50), $granted));
@@ -363,9 +365,9 @@ final class LedgerTest extends TestCase
         $ledger->grant($this->grant('purchase', Source::Purchase, 50, '2026-12-01'));
         $ledger->draw('debit:team:w1', $this->usd(30), product: null, at: $this->at('2026-12-10'));
 
-        $partial = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'));
-        $capped = $ledger->reinstate('adjust:team:w1b:purchase', 'purchase', $this->usd(40), $this->at('2026-12-11'));
-        $again = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'));
+        $partial = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'), 'debit:team:w1');
+        $capped = $ledger->reinstate('adjust:team:w1b:purchase', 'purchase', $this->usd(40), $this->at('2026-12-11'), 'debit:team:w1');
+        $again = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'), 'debit:team:w1');
 
         $this->assertSame([['purchase', 12]], $this->moves($partial->entries));
         $this->assertSame(Kind::Reinstate, $partial->entries[0]->kind);
@@ -382,12 +384,12 @@ final class LedgerTest extends TestCase
         $ledger->grant($this->grant('promotion', Source::Promotion, 20, '2026-12-01', expires: '2026-12-15'));
         $ledger->draw('debit:team:w1', $this->usd(20), product: null, at: $this->at('2026-12-10'));
 
-        $late = $ledger->reinstate('adjust:team:w1:promotion', 'promotion', $this->usd(5), $this->at('2026-12-16'));
+        $late = $ledger->reinstate('adjust:team:w1:promotion', 'promotion', $this->usd(5), $this->at('2026-12-16'), 'debit:team:w1');
 
         $this->assertSame([], $late->entries);
         $this->assertSame(5, $late->shortfall->micros);
         $this->assertSame(0, $ledger->remaining('promotion')->micros);
-        $this->assertTrue($ledger->reinstate('adjust:team:w1:promotion', 'promotion', $this->usd(5), $this->at('2026-12-16'))->repeated);
+        $this->assertTrue($ledger->reinstate('adjust:team:w1:promotion', 'promotion', $this->usd(5), $this->at('2026-12-16'), 'debit:team:w1')->repeated);
     }
 
     public function testAReinstatedUnscopedGrantPaysOpenArrears(): void
@@ -397,7 +399,7 @@ final class LedgerTest extends TestCase
         $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
         $ledger->draw('debit:team:w2', $this->usd(4), product: null, at: $this->at('2026-12-11'));
 
-        $reinstated = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(6), $this->at('2026-12-12'));
+        $reinstated = $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(6), $this->at('2026-12-12'), 'debit:team:w1');
 
         $this->assertSame([['purchase', 6], ['purchase', -4], [null, 4]], $this->moves($reinstated->entries));
         $this->assertSame(0, $ledger->arrears()->micros);
@@ -424,15 +426,15 @@ final class LedgerTest extends TestCase
         $ledger = new Ledger('USD');
         $ledger->grant($grant);
         $ledger->draw('debit:team:w1', $this->usd(45), product: null, at: $this->at('2026-12-10'));
-        $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'));
+        $ledger->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'), 'debit:team:w1');
         $ledger->void('refund1', 'purchase', $this->usd(60), $this->at('2026-12-12'));
 
         $rebuilt = new Ledger('USD', [$grant], $ledger->entries(), $ledger->requested());
 
         foreach ([$ledger, $rebuilt] as $copy) {
-            $this->assertTrue($copy->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'))->repeated);
+            $this->assertTrue($copy->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(12), $this->at('2026-12-11'), 'debit:team:w1')->repeated);
             $this->assertTrue($copy->void('refund1', 'purchase', $this->usd(60), $this->at('2026-12-12'))->repeated);
-            foreach ([fn (): \Utopia\Pay\Balance\Draw => $copy->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(13), $this->at('2026-12-11')), fn (): \Utopia\Pay\Balance\Draw => $copy->void('refund1', 'purchase', $this->usd(50), $this->at('2026-12-12'))] as $retry) {
+            foreach ([fn (): \Utopia\Pay\Balance\Draw => $copy->reinstate('adjust:team:w1:purchase', 'purchase', $this->usd(13), $this->at('2026-12-11'), 'debit:team:w1'), fn (): \Utopia\Pay\Balance\Draw => $copy->void('refund1', 'purchase', $this->usd(50), $this->at('2026-12-12'))] as $retry) {
                 try {
                     $retry();
                     $this->fail('Accepted a retry for another amount');
@@ -526,7 +528,7 @@ final class LedgerTest extends TestCase
         $entries = $ledger->grant($this->grant('topUp', Source::AutoPurchase, 5, '2026-12-12'));
 
         $this->assertSame(
-            [['topUp', 5, null], ['topUp', -5, null], [null, 4, 'debit:team:w1'], [null, 1, 'debit:team:w2']],
+            [['topUp', 5, null], ['topUp', -4, 'debit:team:w1'], ['topUp', -1, 'debit:team:w2'], [null, 4, 'debit:team:w1'], [null, 1, 'debit:team:w2']],
             \array_map(static fn (Entry $entry): array => [$entry->grantId, $entry->amount->micros, $entry->against], $entries),
         );
         $this->assertSame([], $ledger->waive('w1:fix', 'debit:team:w1', $this->usd(4), $this->at('2026-12-13'))->entries);
@@ -541,9 +543,300 @@ final class LedgerTest extends TestCase
 
         $entries = $ledger->grant($this->grant('topUp', Source::AutoPurchase, 10, '2026-12-12'));
 
-        $this->assertSame(['123', '7'], \array_values(\array_filter(\array_map(static fn (Entry $entry): ?string => $entry->against, $entries))));
+        $this->assertSame(['123', '7'], \array_values(\array_filter(\array_map(static fn (Entry $entry): ?string => $entry->grantId === null ? $entry->against : null, $entries))));
         $this->assertSame(0, $ledger->arrears()->micros);
         $this->assertSame([], $ledger->waive('7:fix', '7', $this->usd(2), $this->at('2026-12-13'))->entries);
+    }
+
+    public function testEachSettlementSaysWhichGrantPaidWhichDebit(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->draw('debit:team:w1', $this->usd(4), product: null, at: $this->at('2026-12-10'));
+        $ledger->draw('debit:team:w2', $this->usd(4), product: null, at: $this->at('2026-12-11'));
+        $ledger->grant($this->grant('a', Source::Purchase, 3, '2026-12-12'));
+
+        $entries = $ledger->settle($this->at('2026-12-13'));
+        $this->assertSame([], $entries);
+
+        $paid = $ledger->grant($this->grant('b', Source::Purchase, 10, '2026-12-13'));
+
+        $this->assertSame(
+            [['b', 10, null], ['b', -1, 'debit:team:w1'], ['b', -4, 'debit:team:w2'], [null, 1, 'debit:team:w1'], [null, 4, 'debit:team:w2']],
+            \array_map(static fn (Entry $entry): array => [$entry->grantId, $entry->amount->micros, $entry->against], $paid),
+        );
+    }
+
+    public function testTheOldestDebtIsPaidFirstWhateverItsKey(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->draw('debit:team:b', $this->usd(4), product: null, at: $this->at('2026-12-10'));
+        $ledger->draw('debit:team:a', $this->usd(4), product: null, at: $this->at('2026-12-11'));
+
+        $paid = $ledger->grant($this->grant('topUp', Source::AutoPurchase, 5, '2026-12-12'));
+
+        $this->assertSame([['topUp', -4, 'debit:team:b'], ['topUp', -1, 'debit:team:a']], \array_map(static fn (Entry $entry): array => [$entry->grantId, $entry->amount->micros, $entry->against], \array_slice($paid, 1, 2)));
+        $this->assertSame(['debit:team:a'], \array_keys($ledger->snapshot()->debts));
+    }
+
+    public function testARefundAfterAReinstatementCannotTakeBackMoreThanTheGrantPaid(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('invoice1', Source::Purchase, 25, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(15), product: null, at: $this->at('2026-12-10'));
+        $ledger->void('invoice1:refund1', 'invoice1', $this->usd(25), $this->at('2026-12-11'));
+        $ledger->grant($this->grant('invoice2', Source::Purchase, 20, '2026-12-11'));
+        $ledger->reinstate('adjust:w1', 'invoice1', $this->usd(15), $this->at('2026-12-12'), 'debit:team:w1');
+
+        $dispute = $ledger->void('invoice1:dispute1', 'invoice1', $this->usd(25), $this->at('2026-12-13'));
+
+        $this->assertSame([], $dispute->entries);
+        $this->assertSame(15, $ledger->remaining('invoice1')->micros);
+        $this->assertSame(20, $ledger->balance()->micros);
+    }
+
+    public function testRefundsOfOneGrantNeverOweMoreThanWasSpentFromIt(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('invoice1', Source::Purchase, 25, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(15), product: null, at: $this->at('2026-12-10'));
+
+        $first = $ledger->void('invoice1:refund1', 'invoice1', $this->usd(20), $this->at('2026-12-11'));
+        $second = $ledger->void('invoice1:refund2', 'invoice1', $this->usd(20), $this->at('2026-12-12'));
+        $dispute = $ledger->void('invoice1:dispute1', 'invoice1', $this->usd(25), $this->at('2026-12-13'));
+
+        $this->assertSame([['invoice1', -10], [null, -10]], $this->moves($first->entries));
+        $this->assertSame([[null, -5]], $this->moves($second->entries));
+        $this->assertSame([], $dispute->entries);
+        $this->assertSame('invoice1', $first->entries[1]->against);
+        $this->assertSame(15, $ledger->arrears()->micros);
+        $this->assertSame(-15, $ledger->balance()->micros);
+    }
+
+    public function testACorrectionWaivesTheOpenArrearsThenGivesBackToTheGrantsThatPaidLastFirst(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('plan', Source::Plan, 10, '2026-12-01', expires: '2027-01-01'));
+        $ledger->grant($this->grant('purchase', Source::Purchase, 20, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(40), product: null, at: $this->at('2026-12-10'));
+        $ledger->grant($this->grant('topUp', Source::AutoPurchase, 6, '2026-12-11'));
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(15), $this->at('2026-12-12'));
+
+        $this->assertSame(
+            [[null, 4, 'debit:team:w1'], ['topUp', 6, 'debit:team:w1'], ['purchase', 5, 'debit:team:w1']],
+            \array_map(static fn (Entry $entry): array => [$entry->grantId, $entry->amount->micros, $entry->against], $correction->entries),
+        );
+        $this->assertSame([Kind::Waive, Kind::Reinstate, Kind::Reinstate], \array_map(static fn (Entry $entry): Kind => $entry->kind, $correction->entries));
+        $this->assertSame(0, $correction->shortfall->micros);
+        $this->assertSame(0, $ledger->arrears()->micros);
+        $this->assertSame(0, $ledger->remaining('plan')->micros);
+        $this->assertSame(5, $ledger->remaining('purchase')->micros);
+        $this->assertSame(6, $ledger->remaining('topUp')->micros);
+        $this->assertSame(11, $ledger->balance()->micros);
+    }
+
+    public function testADebitIsCorrectedOnceForAtMostWhatItCharged(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 50, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+
+        $first = $ledger->correct('debit:team:w1', $this->usd(4), $this->at('2026-12-11'));
+        $again = $ledger->correct('debit:team:w1', $this->usd(4), $this->at('2026-12-11'));
+
+        $this->assertTrue($again->repeated);
+        $this->assertEquals($first->entries, $again->entries);
+        $this->assertSame(44, $ledger->balance()->micros);
+        foreach ([
+            'another amount' => fn (): Draw => $ledger->correct('debit:team:w1', $this->usd(5), $this->at('2026-12-11')),
+            'more than charged' => fn (): Draw => $ledger->correct('debit:team:w2', $this->usd(11), $this->at('2026-12-11')),
+            'an unknown debit' => fn (): Draw => $ledger->correct('debit:team:never', $this->usd(1), $this->at('2026-12-11')),
+            'a ledger operation' => fn (): Draw => $ledger->correct('grant:purchase', $this->usd(1), $this->at('2026-12-11')),
+        ] as $case => $correction) {
+            if ($case === 'more than charged') {
+                $ledger->draw('debit:team:w2', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+            }
+            try {
+                $correction();
+                $this->fail("Corrected {$case}");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->assertSame(34, $ledger->balance()->micros);
+    }
+
+    public function testACorrectionReturnsNothingThatAnExpiredGrantPaid(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 5, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->grant($this->grant('promotion', Source::Promotion, 5, '2026-12-11', expires: '2026-12-15'));
+        $ledger->expire($this->at('2026-12-16'));
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(7), $this->at('2026-12-17'));
+
+        $this->assertSame([['purchase', 2]], $this->moves($correction->entries));
+        $this->assertSame(5, $correction->shortfall->micros);
+        $this->assertSame(0, $ledger->remaining('promotion')->micros);
+        $this->assertSame(2, $ledger->balance()->micros);
+    }
+
+    public function testARetriedCorrectionOrReinstatementReturnsTheSettlementsItsFirstCallMade(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 50, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(30), product: null, at: $this->at('2026-12-10'));
+        $ledger->draw('debit:team:w2', $this->usd(30), product: null, at: $this->at('2026-12-11'));
+        $ledger->draw('debit:team:w3', $this->usd(8), product: null, at: $this->at('2026-12-12'));
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(25), $this->at('2026-12-13'));
+        $ledger->draw('debit:team:w4', $this->usd(20), product: null, at: $this->at('2026-12-13'));
+        $reinstatement = $ledger->reinstate('adjust:w2', 'purchase', $this->usd(8), $this->at('2026-12-14'), 'debit:team:w2');
+
+        $this->assertSame([['purchase', 25], ['purchase', -10], ['purchase', -8], [null, 10], [null, 8]], $this->moves($correction->entries));
+        $this->assertSame([['purchase', 8], ['purchase', -8], [null, 8]], $this->moves($reinstatement->entries));
+        foreach ([
+            [$correction, $ledger->correct('debit:team:w1', $this->usd(25), $this->at('2026-12-13'))],
+            [$reinstatement, $ledger->reinstate('adjust:w2', 'purchase', $this->usd(8), $this->at('2026-12-14'), 'debit:team:w2')],
+        ] as [$first, $again]) {
+            $this->assertTrue($again->repeated);
+            $this->assertEquals($first->entries, $again->entries);
+            $this->assertSame($first->shortfall->micros, $again->shortfall->micros);
+        }
+    }
+
+    public function testACorrectionAfterASpentReinstatementGivesBackOnlyWhatTheDebitHasLeft(): void
+    {
+        foreach ([5 => 5, 6 => 4] as $reinstated => $expected) {
+            $ledger = new Ledger('USD');
+            $ledger->grant($this->grant('purchase', Source::Purchase, 10, '2026-12-01'));
+            $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+            $ledger->reinstate('adjust:w1', 'purchase', $this->usd($reinstated), $this->at('2026-12-11'), 'debit:team:w1');
+            $ledger->draw('debit:team:w2', $this->usd($reinstated), product: null, at: $this->at('2026-12-12'));
+
+            $correction = $ledger->correct('debit:team:w1', $this->usd(10), $this->at('2026-12-13'));
+
+            $this->assertSame([['purchase', $expected]], $this->moves($correction->entries), "after {$reinstated} reinstated");
+            $this->assertSame(0, $correction->shortfall->micros);
+            $this->assertSame($expected, $ledger->balance()->micros);
+        }
+    }
+
+    public function testAReinstatementGivesAGrantOnlyWhatItPaidForThatDebit(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 50, '2026-12-01'));
+        $ledger->grant($this->grant('other', Source::Purchase, 50, '2026-12-02'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->draw('debit:team:w2', $this->usd(60), product: null, at: $this->at('2026-12-11'));
+
+        $wrongGrant = $ledger->reinstate('adjust:w1:other', 'other', $this->usd(10), $this->at('2026-12-12'), 'debit:team:w1');
+        $first = $ledger->reinstate('adjust:w1:a', 'purchase', $this->usd(7), $this->at('2026-12-12'), 'debit:team:w1');
+        $second = $ledger->reinstate('adjust:w1:b', 'purchase', $this->usd(7), $this->at('2026-12-12'), 'debit:team:w1');
+
+        $this->assertSame([], $wrongGrant->entries);
+        $this->assertSame(10, $wrongGrant->shortfall->micros);
+        $this->assertSame([['purchase', 7]], $this->moves($first->entries));
+        $this->assertSame([['purchase', 3]], $this->moves($second->entries));
+        $this->assertSame(4, $second->shortfall->micros);
+        $this->assertSame(30, $ledger->remaining('other')->micros);
+    }
+
+    public function testAReinstatementCanGiveBackWhatAGrantPaidThroughASettlement(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->grant($this->grant('topUp', Source::AutoPurchase, 10, '2026-12-11'));
+
+        $reinstated = $ledger->reinstate('adjust:w1', 'topUp', $this->usd(4), $this->at('2026-12-12'), 'debit:team:w1');
+
+        $this->assertSame([['topUp', 4]], $this->moves($reinstated->entries));
+        $this->assertSame(4, $ledger->balance()->micros);
+    }
+
+    public function testACorrectedDebitTakesNoFurtherReinstatementOrWaiver(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 10, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(15), product: null, at: $this->at('2026-12-10'));
+        $ledger->correct('debit:team:w1', $this->usd(2), $this->at('2026-12-11'));
+
+        foreach ([
+            'reinstatement' => fn (): Draw => $ledger->reinstate('adjust:w1', 'purchase', $this->usd(5), $this->at('2026-12-12'), 'debit:team:w1'),
+            'waiver' => fn (): Draw => $ledger->waive('w1:fix', 'debit:team:w1', $this->usd(3), $this->at('2026-12-12')),
+        ] as $case => $operation) {
+            try {
+                $operation();
+                $this->fail("Accepted a {$case} after the debit was corrected");
+            } catch (\LogicException) {
+                $this->assertSame(0, $ledger->remaining('purchase')->micros);
+                $this->assertSame(3, $ledger->arrears()->micros);
+            }
+        }
+    }
+
+    public function testACorrectionCountsWhatAnEarlierWaiverAlreadyGaveBack(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 5, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->waive('w1', 'debit:team:w1', $this->usd(5), $this->at('2026-12-11'));
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(7), $this->at('2026-12-12'));
+        $again = $ledger->correct('debit:team:w1', $this->usd(7), $this->at('2026-12-12'));
+
+        $this->assertSame([['purchase', 2]], $this->moves($correction->entries));
+        $this->assertSame(0, $correction->shortfall->micros);
+        $this->assertSame($this->moves($correction->entries), $this->moves($again->entries));
+        $this->assertSame(0, $again->shortfall->micros);
+        $this->assertSame(2, $ledger->remaining('purchase')->micros);
+        $this->assertSame(0, $ledger->arrears()->micros);
+    }
+
+    public function testACorrectionSmallerThanAnEarlierWaiverGivesNothingMore(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 5, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->waive('w1', 'debit:team:w1', $this->usd(5), $this->at('2026-12-11'));
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(3), $this->at('2026-12-12'));
+
+        $this->assertSame([], $correction->entries);
+        $this->assertSame(0, $correction->shortfall->micros);
+        $this->assertSame(0, $ledger->remaining('purchase')->micros);
+    }
+
+    public function testACorrectionNeverGivesAGrantMoreThanItWasGranted(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('purchase', Source::Purchase, 10, '2026-12-01'));
+        $ledger->draw('debit:team:w1', $this->usd(10), product: null, at: $this->at('2026-12-10'));
+        $ledger->reinstate('adjust:w1', 'purchase', $this->usd(6), $this->at('2026-12-11'), 'debit:team:w1');
+
+        $correction = $ledger->correct('debit:team:w1', $this->usd(10), $this->at('2026-12-12'));
+
+        $this->assertSame([['purchase', 4]], $this->moves($correction->entries));
+        $this->assertSame(0, $correction->shortfall->micros);
+        $this->assertSame(10, $ledger->remaining('purchase')->micros);
+    }
+
+    public function testNothingExpiresPastTheLastWindowDrawnAndThatWindowNeverMovesBack(): void
+    {
+        $ledger = new Ledger('USD');
+        $ledger->grant($this->grant('promotion', Source::Promotion, 10, '2026-12-01', expires: '2026-12-05'));
+        $ledger->advance($this->at('2026-12-04'));
+
+        try {
+            $ledger->expire($this->at('2026-12-06'));
+            $this->fail('Expired past drawnThrough');
+        } catch (\LogicException) {
+            $this->assertSame(10, $ledger->remaining('promotion')->micros);
+            $this->assertNull($ledger->snapshot()->expiredThrough);
+        }
+        $this->expectException(\LogicException::class);
+        $ledger->advance($this->at('2026-12-03'));
     }
 
     #[\PHPUnit\Framework\Attributes\DoesNotPerformAssertions]
